@@ -1,0 +1,18 @@
+# Every path is owned by all five people. Any one of them can approve a change (decision D-032).
+#   @SiddharajShirke = M1 Siddharaj (lead)      @priyanshu-parkar = M4 Priyanshu (frontend)
+#   @toharegauri = M2 Gauri                      @fatemaparkar = M3 Fatema
+#   @deepali-parkar = M5 Deepali
+# Plan Part 4.7 says foundation paths (src/app/, src/api/, src/mocks/, src/components/, scripts/, .github/, contracts/)
+# should need M1. That rule is relaxed here on purpose. To restore it, list only M1 and M4 on those lines.
+
+*                            @SiddharajShirke @priyanshu-parkar @deepali-parkar @fatemaparkar @toharegauri
+
+/src/app/                    @SiddharajShirke @priyanshu-parkar @deepali-parkar @fatemaparkar @toharegauri
+/src/api/                    @SiddharajShirke @priyanshu-parkar @deepali-parkar @fatemaparkar @toharegauri
+/src/mocks/                  @SiddharajShirke @priyanshu-parkar @deepali-parkar @fatemaparkar @toharegauri
+/src/components/             @SiddharajShirke @priyanshu-parkar @deepali-parkar @fatemaparkar @toharegauri
+/scripts/                    @SiddharajShirke @priyanshu-parkar @deepali-parkar @fatemaparkar @toharegauri
+/.github/                    @SiddharajShirke @priyanshu-parkar @deepali-parkar @fatemaparkar @toharegauri
+/contracts/                  @SiddharajShirke @priyanshu-parkar @deepali-parkar @fatemaparkar @toharegauri
+/src/app/routes.registry.ts  @SiddharajShirke @priyanshu-parkar @deepali-parkar @fatemaparkar @toharegauri
+/src/app/nav.registry.ts     @SiddharajShirke @priyanshu-parkar @deepali-parkar @fatemaparkar @toharegauri

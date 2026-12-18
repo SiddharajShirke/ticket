@@ -1,0 +1,160 @@
+/* Every colour of the app is defined here and nowhere else. Dark mode swaps the same names. */
+@theme inline {
+  --color-brand: var(--brand);
+  --color-brand-600: var(--brand-600);
+  --color-brand-700: var(--brand-700);
+  --color-brand-50: var(--brand-50);
+  --color-brand-100: var(--brand-100);
+  --color-navy: var(--panel);
+}
+
+:root {
+  color-scheme: light;
+  --canvas: #F7F5EF;
+  --canvas-2: #EFECE3;
+  --surface: #FFFFFF;
+  --surface-2: #FBFAF6;
+  --line: #E4E0D4;
+  --line-2: #D3CEBE;
+  --ink: #1B1B18;
+  --ink-2: #3F3F39;
+  --muted: #6B6A62;
+  --muted-2: #8F8D83;
+  --brand: #C2410C;
+  --brand-600: #A8380A;
+  --brand-700: #9A3412;
+  --brand-50: #FDF0E8;
+  --brand-100: #FADCC9;
+  --brand-200: #F3B591;
+  --on-brand: #FFFFFF;
+  --on-red: #FFFFFF;
+  --red: #B42318;
+  --red-50: #FDECEA;
+  --red-line: #F2C9C4;
+  --amber: #8A5300;
+  --amber-50: #FDF3DC;
+  --amber-line: #F0DAA6;
+  --green: #17663C;
+  --green-50: #E7F4EC;
+  --green-line: #C3E3D0;
+  --blue: #1D5C99;
+  --blue-50: #E8F0FA;
+  --blue-line: #CBDCF1;
+  --violet: #5B3FB0;
+  --violet-50: #F0ECFB;
+  --star: #D98E00;
+  --shade: #1B1B18;
+  --state-new-bg: #E8F0FA;
+  --state-new-fg: #1D5C99;
+  --state-triaged-bg: #E2F3F1;
+  --state-triaged-fg: #0F5E58;
+  --state-awaiting_approval-bg: #F0ECFB;
+  --state-awaiting_approval-fg: #5B3FB0;
+  --state-approved-bg: #EEF4DC;
+  --state-approved-fg: #4B5F0C;
+  --state-offered-bg: #E3F2F8;
+  --state-offered-fg: #0D5A78;
+  --state-assigned-bg: #FDF0E8;
+  --state-assigned-fg: #9A3412;
+  --state-scheduled-bg: #E9EAFB;
+  --state-scheduled-fg: #3940A5;
+  --state-in_progress-bg: #FDF3DC;
+  --state-in_progress-fg: #7A4A00;
+  --state-awaiting_review-bg: #FBEAF2;
+  --state-awaiting_review-fg: #9D2463;
+  --state-closed-bg: #E7F4EC;
+  --state-closed-fg: #17663C;
+  --state-escalated-bg: #FDECEA;
+  --state-escalated-fg: #A01E14;
+  --state-cancelled-bg: #EFEDE6;
+  --state-cancelled-fg: #55544D;
+  --panel: #1B1B18;
+  --panel-2: #26251F;
+  --panel-ink: #F4F2EA;
+  --panel-muted: #A8A69B;
+  --panel-accent: #FB923C;
+  --panel-good: #77CD9B;
+  --navy-950: var(--panel);
+  --navy-900: var(--panel);
+  --navy-800: var(--panel-2);
+  --navy-700: var(--panel-2);
+  --shadow-xs: 0 1px 2px color-mix(in srgb, var(--shade) 5%, transparent);
+  --shadow-sm: 0 1px 3px color-mix(in srgb, var(--shade) 7%, transparent);
+  --shadow-md: 0 8px 24px -8px color-mix(in srgb, var(--shade) 16%, transparent);
+  --shadow-lg: 0 24px 60px -18px color-mix(in srgb, var(--shade) 40%, transparent);
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --canvas: #141412;
+  --canvas-2: #1A1A17;
+  --surface: #1F1F1B;
+  --surface-2: #25251F;
+  --line: #35342D;
+  --line-2: #47463D;
+  --ink: #F4F2EA;
+  --ink-2: #D5D2C6;
+  --muted: #A8A69B;
+  --muted-2: #8A887E;
+  --brand: #FB923C;
+  --brand-600: #FDA45C;
+  --brand-700: #FDBA83;
+  --brand-50: #33200F;
+  --brand-100: #47290F;
+  --brand-200: #7A4317;
+  --on-brand: #1B1B18;
+  --on-red: #1B1B18;
+  --red: #F5948A;
+  --red-50: #35201D;
+  --red-line: #5C302B;
+  --amber: #EDBB55;
+  --amber-50: #332813;
+  --amber-line: #59461D;
+  --green: #77CD9B;
+  --green-50: #172C20;
+  --green-line: #29503A;
+  --blue: #8FBDF0;
+  --blue-50: #182636;
+  --blue-line: #2B4560;
+  --violet: #BBA8F5;
+  --violet-50: #27213C;
+  --star: #F2B233;
+  --shade: #000000;
+  --state-new-bg: #182636;
+  --state-new-fg: #A5CBF5;
+  --state-triaged-bg: #132C2A;
+  --state-triaged-fg: #7FD6CC;
+  --state-awaiting_approval-bg: #27213C;
+  --state-awaiting_approval-fg: #C6B5F8;
+  --state-approved-bg: #252C12;
+  --state-approved-fg: #C3D977;
+  --state-offered-bg: #122A35;
+  --state-offered-fg: #8ACDE8;
+  --state-assigned-bg: #33200F;
+  --state-assigned-fg: #FDBA83;
+  --state-scheduled-bg: #20223F;
+  --state-scheduled-fg: #B6BBF7;
+  --state-in_progress-bg: #332813;
+  --state-in_progress-fg: #F0C46A;
+  --state-awaiting_review-bg: #361C2A;
+  --state-awaiting_review-fg: #F2A8CB;
+  --state-closed-bg: #172C20;
+  --state-closed-fg: #8AD7AB;
+  --state-escalated-bg: #35201D;
+  --state-escalated-fg: #F8A89F;
+  --state-cancelled-bg: #2C2C27;
+  --state-cancelled-fg: #C4C2B8;
+}
+
+.fs-badge.fs-state-new { background: var(--state-new-bg); color: var(--state-new-fg); }
+.fs-badge.fs-state-triaged { background: var(--state-triaged-bg); color: var(--state-triaged-fg); }
+.fs-badge.fs-state-awaiting_approval { background: var(--state-awaiting_approval-bg); color: var(--state-awaiting_approval-fg); }
+.fs-badge.fs-state-approved { background: var(--state-approved-bg); color: var(--state-approved-fg); }
+.fs-badge.fs-state-offered { background: var(--state-offered-bg); color: var(--state-offered-fg); }
+.fs-badge.fs-state-assigned { background: var(--state-assigned-bg); color: var(--state-assigned-fg); }
+.fs-badge.fs-state-scheduled { background: var(--state-scheduled-bg); color: var(--state-scheduled-fg); }
+.fs-badge.fs-state-in_progress { background: var(--state-in_progress-bg); color: var(--state-in_progress-fg); }
+.fs-badge.fs-state-awaiting_review { background: var(--state-awaiting_review-bg); color: var(--state-awaiting_review-fg); }
+.fs-badge.fs-state-closed { background: var(--state-closed-bg); color: var(--state-closed-fg); }
+.fs-badge.fs-state-escalated { background: var(--state-escalated-bg); color: var(--state-escalated-fg); }
+.fs-badge.fs-state-cancelled { background: var(--state-cancelled-bg); color: var(--state-cancelled-fg); }
