@@ -1,0 +1,631 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>How FieldServe RAG works</title>
+<meta name="claude:search" content="An engineering explainer of how a field-service assistant finds and cites knowledge: document ingestion, chunking and embedding into PostgreSQL with pgvector, hybrid search, the engineer Copilot answer flow with guardrails, and the self-learning loop. Contains diagrams, a small rank-fusion calculator, an answer-checker demo, the finished target design and a register of decisions with reasons.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Serif:wght@500;600&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: a technical manual. Left rail of chapters, one reading column, figures and tables that may scroll on their own. */
+:root{
+  --paper:#f3f5f7; --card:#ffffff; --line:#d5dbe1; --ink:#16212b; --muted:#566573;
+  --accent:#0b6b66; --accent-soft:#d9efed; --warn:#9a5b00; --warn-soft:#fbefd5; --bad:#a3262a; --bad-soft:#f8dedf; --ok:#1d6b3a; --ok-soft:#dcf0e2;
+  --mono:'IBM Plex Mono',ui-monospace,Consolas,monospace; --sans:'IBM Plex Sans',system-ui,Segoe UI,sans-serif; --serif:'IBM Plex Serif',Georgia,serif;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --paper:#0f171e; --card:#17222b; --line:#2b3a46; --ink:#e6edf2; --muted:#9db0bf;
+  --accent:#4cc3bb; --accent-soft:#12383a; --warn:#f0b54f; --warn-soft:#3a2d10; --bad:#ff8a8d; --bad-soft:#3d1a1c; --ok:#7bd49a; --ok-soft:#14331f; color-scheme:dark;}}
+:root[data-theme="dark"]{
+  --paper:#0f171e; --card:#17222b; --line:#2b3a46; --ink:#e6edf2; --muted:#9db0bf;
+  --accent:#4cc3bb; --accent-soft:#12383a; --warn:#f0b54f; --warn-soft:#3a2d10; --bad:#ff8a8d; --bad-soft:#3d1a1c; --ok:#7bd49a; --ok-soft:#14331f; color-scheme:dark;}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.6 var(--sans)}
+a{color:var(--accent)}
+code,.mono{font-family:var(--mono);font-size:.88em}
+code{background:var(--accent-soft);padding:1px 5px;border-radius:4px}
+.shell{display:grid;grid-template-columns:230px minmax(0,1fr);gap:32px;max-width:1180px;margin:0 auto;padding:0 20px}
+nav{position:sticky;top:0;align-self:start;max-height:100vh;overflow:auto;padding:24px 0}
+nav h2{font:600 12px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:0 0 12px}
+nav a{display:block;padding:6px 10px;border-left:2px solid var(--line);color:var(--muted);text-decoration:none;font-size:14px}
+nav a:hover,nav a:focus-visible{color:var(--ink);border-left-color:var(--accent);outline:none}
+main{padding:28px 0 80px;min-width:0}
+header.top{padding:8px 0 20px;border-bottom:2px solid var(--ink);margin-bottom:8px}
+header.top .eyebrow{font:500 12px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--accent)}
+h1{font:600 34px/1.15 var(--serif);margin:6px 0 10px;text-wrap:balance}
+h2{font:600 24px/1.25 var(--serif);margin:0 0 10px;text-wrap:balance}
+h3{font:600 17px/1.3 var(--sans);margin:22px 0 8px}
+section{padding:36px 0 8px;border-top:1px solid var(--line);scroll-margin-top:8px}
+section:first-of-type{border-top:0}
+p{max-width:70ch;margin:8px 0}
+.lede{font-size:18px;color:var(--muted);max-width:68ch}
+.tag{display:inline-block;font:500 11px var(--mono);letter-spacing:.04em;text-transform:uppercase;padding:2px 8px;border-radius:999px;border:1px solid currentColor;vertical-align:middle;white-space:nowrap}
+.t-built{color:var(--ok);background:var(--ok-soft)} .t-plan{color:var(--accent);background:var(--accent-soft)} .t-gap{color:var(--bad);background:var(--bad-soft)} .t-warn{color:var(--warn);background:var(--warn-soft)}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:14px 0}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px 14px}
+.tile b{display:block;font:600 26px/1.1 var(--serif);font-variant-numeric:tabular-nums}
+.tile span{font-size:13px;color:var(--muted)}
+figure{margin:18px 0;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;overflow-x:auto}
+figure svg{display:block;max-width:100%;height:auto;min-width:640px;color:var(--ink)}
+figcaption{font-size:13.5px;color:var(--muted);margin-top:8px;max-width:80ch}
+svg text{fill:currentColor;font:12px var(--sans)}
+svg .m{font:11px var(--mono)}
+svg .k{fill:none;stroke:currentColor;stroke-width:1.4}
+svg .a{fill:var(--accent-soft);stroke:var(--accent);stroke-width:1.5}
+svg .w{fill:var(--warn-soft);stroke:var(--warn);stroke-width:1.5}
+svg .b{fill:var(--bad-soft);stroke:var(--bad);stroke-width:1.5}
+svg .g{fill:var(--ok-soft);stroke:var(--ok);stroke-width:1.5}
+svg .c{fill:var(--card);stroke:currentColor;stroke-width:1.3}
+svg .ar{stroke:currentColor;stroke-width:1.5;fill:none;marker-end:url(#arr)}
+svg .da{stroke:var(--muted);stroke-width:1.3;fill:none;stroke-dasharray:5 4;marker-end:url(#arr)}
+.table{overflow-x:auto;margin:12px 0}
+table{border-collapse:collapse;width:100%;min-width:560px;background:var(--card);font-size:14.5px}
+th,td{border:1px solid var(--line);padding:7px 10px;text-align:left;vertical-align:top}
+th{background:var(--accent-soft);font-weight:600;position:sticky;top:0}
+td.n,th.n{font-variant-numeric:tabular-nums;white-space:nowrap}
+details{background:var(--card);border:1px solid var(--line);border-radius:8px;margin:8px 0;padding:0}
+summary{cursor:pointer;padding:10px 14px;font-weight:600;list-style:none;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+summary::-webkit-details-marker{display:none}
+summary::before{content:'+';font:600 16px var(--mono);color:var(--accent);width:14px}
+details[open] summary::before{content:'\2212'}
+summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+details .body{padding:0 14px 12px;border-top:1px solid var(--line)}
+.note{border-left:4px solid var(--accent);background:var(--accent-soft);padding:10px 14px;border-radius:0 8px 8px 0;margin:14px 0;max-width:76ch}
+.note.warn{border-color:var(--warn);background:var(--warn-soft)}
+.note.bad{border-color:var(--bad);background:var(--bad-soft)}
+pre{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px 14px;overflow-x:auto;font:13px/1.5 var(--mono);margin:12px 0}
+.demo{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin:16px 0}
+.demo label{font-size:14px;color:var(--muted)}
+.demo input[type=range]{width:100%;accent-color:var(--accent)}
+.btns{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+button{font:500 14px var(--sans);color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:6px;padding:7px 12px;cursor:pointer;min-height:36px}
+button[aria-pressed=true]{background:var(--accent);color:#fff;border-color:var(--accent)}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}
+.rk{list-style:none;margin:6px 0;padding:0;font:13px var(--mono)}
+.rk li{display:flex;justify-content:space-between;gap:8px;padding:3px 8px;border:1px solid var(--line);border-radius:4px;margin:3px 0;background:var(--paper)}
+.rk li.hit{border-color:var(--accent);background:var(--accent-soft)}
+.line{font:13.5px/1.5 var(--mono);padding:5px 8px;border-radius:4px;margin:4px 0;border:1px solid var(--line);overflow-wrap:anywhere}
+.line.ok{background:var(--ok-soft);border-color:var(--ok)} .line.no{background:var(--bad-soft);border-color:var(--bad)}
+.why{font-size:13.5px;color:var(--muted)}
+.talk{counter-reset:t;list-style:none;padding:0;margin:10px 0}
+.talk li{counter-increment:t;display:grid;grid-template-columns:32px 1fr;gap:6px;margin:8px 0}
+.talk li::before{content:counter(t);font:600 14px var(--mono);color:var(--accent);border:1px solid var(--accent);border-radius:50%;width:26px;height:26px;display:grid;place-items:center}
+footer{padding:20px 0;color:var(--muted);font-size:13px;border-top:1px solid var(--line);margin-top:40px}
+@media (max-width:860px){
+  .shell{grid-template-columns:1fr;gap:0}
+  nav{position:static;display:flex;gap:6px;overflow-x:auto;padding:12px 0;max-height:none;border-bottom:1px solid var(--line)}
+  nav h2{display:none} nav a{border:1px solid var(--line);border-radius:999px;white-space:nowrap;padding:5px 12px}
+  h1{font-size:27px}
+}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<div class="shell">
+<nav aria-label="Chapters">
+  <h2>Chapters</h2>
+  <a href="#big">1 The big picture</a>
+  <a href="#ingest">2 Ingestion, step by step</a>
+  <a href="#store">3 What the database holds</a>
+  <a href="#search">4 Search</a>
+  <a href="#copilot">5 Engineer Copilot</a>
+  <a href="#tiers">6 Tiers 1, 2, 3</a>
+  <a href="#guards">7 Guardrails, retries, latency</a>
+  <a href="#learn">8 Self-learning loop</a>
+  <a href="#customer">9 Customer chatbot</a>
+  <a href="#status">10 Built, missing, planned</a>
+  <a href="#after">11 After full development</a>
+  <a href="#decisions">12 Decisions and reasons</a>
+  <a href="#talk">13 Explaining it to the team</a>
+  <a href="#glossary">14 Glossary</a>
+</nav>
+<main>
+<header class="top">
+  <div class="eyebrow">FieldServe AI &middot; 18 December 2026 &middot; read from the code, not from the plans</div>
+  <h1>How documents become answers, and how the system learns</h1>
+  <p class="lede">One PostgreSQL database holds the knowledge. A pipeline fills it, the engineer Copilot reads it and quotes it, and a learning loop adds proven repairs to it. This page follows one piece of text through all three, then shows the finished design and why each choice was made.</p>
+  <p><span class="tag t-built">Built</span> works and is tested on a laptop &nbsp; <span class="tag t-gap">Gap</span> exists but is wrong or unused &nbsp; <span class="tag t-plan">Planned</span> approved, not built &nbsp; <span class="tag t-warn">Not run on Azure</span></p>
+</header>
+
+<section id="big">
+<h2>1. The big picture</h2>
+<p>Three jobs share one store. Ingestion runs before anyone asks a question. The Copilot runs per question. Learning runs after a job is closed.</p>
+<div class="tiles">
+  <div class="tile"><b>24</b><span>PDF documents in the corpus</span></div>
+  <div class="tile"><b>2,404</b><span>passages after cutting (dry run)</span></div>
+  <div class="tile"><b>~416k</b><span>tokens to embed once</span></div>
+  <div class="tile"><b>1536</b><span>numbers per vector (contract C2)</span></div>
+</div>
+<figure>
+<svg viewBox="0 0 980 380" role="img" aria-label="Ingestion writes passages into the knowledge base; the Copilot reads them and the learning loop adds proven cases back">
+<defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+<rect class="a" x="20" y="30" width="250" height="150" rx="8"/><text x="36" y="54" style="font-weight:600">A. Ingestion (before)</text>
+<text x="36" y="78" class="m">PDF / upload</text><text x="36" y="98" class="m">parse &rarr; chunk &rarr; tag</text><text x="36" y="118" class="m">embed &rarr; store &rarr; register</text><text x="36" y="148">Fills the knowledge base.</text><text x="36" y="166">Skips unchanged files.</text>
+<rect class="c" x="360" y="120" width="260" height="130" rx="8"/><text x="376" y="146" style="font-weight:600">One PostgreSQL database</text>
+<text x="376" y="170" class="m">kb.documents, kb.chunks</text><text x="376" y="188" class="m">text search + vector (pgvector)</text><text x="376" y="206" class="m">row-level security by role</text><text x="376" y="230">Passages, cases, lessons.</text>
+<rect class="g" x="710" y="30" width="250" height="150" rx="8"/><text x="726" y="54" style="font-weight:600">B. Copilot (per question)</text>
+<text x="726" y="78" class="m">guard &rarr; photo &rarr; job facts</text><text x="726" y="98" class="m">tier 1 &rarr; 2 &rarr; 3 search</text><text x="726" y="118" class="m">cited answer &rarr; checks</text><text x="726" y="148">Reads. Never writes knowledge.</text>
+<rect class="w" x="710" y="210" width="250" height="140" rx="8"/><text x="726" y="234" style="font-weight:600">C. Learning (after the job)</text>
+<text x="726" y="258" class="m">closed job &rarr; candidate case</text><text x="726" y="278" class="m">gates &rarr; lead &rarr; probation</text><text x="726" y="298" class="m">outcome &rarr; active / demoted</text><text x="726" y="328">Writes proven repairs back.</text>
+<path class="ar" d="M270 105 L360 160"/><text x="282" y="118" class="m">writes</text>
+<path class="ar" d="M620 160 L710 110"/><text x="640" y="122" class="m">reads</text>
+<path class="ar" d="M710 280 L620 225"/><text x="640" y="268" class="m">publishes</text>
+<path class="da" d="M835 210 L835 182"/><text x="846" y="200" class="m">used next time</text>
+<text x="20" y="260" class="m">Customers read no documents (D-089).</text><text x="20" y="280" class="m">Engineers read public + certified restricted.</text><text x="20" y="300" class="m">The lead reads everything.</text>
+</svg>
+<figcaption>The knowledge base is the only meeting point. The Copilot has no write path to it; only the ingestion login can write <code>kb.*</code>.</figcaption>
+</figure>
+<div class="note warn"><b>Honest status.</b> All three parts work on a laptop with a stand-in (fake) AI. No real embedding model, chat model or content-safety service has been called yet, so retrieval quality and hallucination rates are <b>unmeasured</b>. Chapter 10 lists exactly what is missing.</div>
+</section>
+
+<section id="ingest">
+<h2>2. Ingestion, step by step <span class="tag t-built">Built</span> <span class="tag t-warn">Azure embedding never run</span></h2>
+<p>Command: <code>fieldserve-ingest run</code>. The backend also runs it at every start when it finds the <code>corpus</code> folder. Each document is processed alone; one bad file is reported and the rest go on.</p>
+<figure>
+<svg viewBox="0 0 980 120" role="img" aria-label="The eight ingestion steps in order">
+<g class="c"><rect x="8" y="30" width="104" height="54" rx="6"/><rect x="128" y="30" width="104" height="54" rx="6"/><rect x="248" y="30" width="104" height="54" rx="6"/><rect x="368" y="30" width="104" height="54" rx="6"/><rect x="488" y="30" width="104" height="54" rx="6"/><rect x="608" y="30" width="104" height="54" rx="6"/><rect x="728" y="30" width="104" height="54" rx="6"/><rect x="848" y="30" width="104" height="54" rx="6"/></g>
+<g text-anchor="middle"><text x="60" y="52" style="font-weight:600">1 Load</text><text x="60" y="70" class="m">manifest</text>
+<text x="180" y="52" style="font-weight:600">2 Parse</text><text x="180" y="70" class="m">sections</text>
+<text x="300" y="52" style="font-weight:600">3 Chunk</text><text x="300" y="70" class="m">~400 tokens</text>
+<text x="420" y="52" style="font-weight:600">4 Tag</text><text x="420" y="70" class="m">access, canary</text>
+<text x="540" y="52" style="font-weight:600">5 Embed</text><text x="540" y="70" class="m">batches of 16</text>
+<text x="660" y="52" style="font-weight:600">6 Store</text><text x="660" y="70" class="m">all or nothing</text>
+<text x="780" y="52" style="font-weight:600">7 Register</text><text x="780" y="70" class="m">run + errors</text>
+<text x="900" y="52" style="font-weight:600">8 Report</text><text x="900" y="70" class="m">counts, exit code</text></g>
+<path class="ar" d="M112 57H128"/><path class="ar" d="M232 57H248"/><path class="ar" d="M352 57H368"/><path class="ar" d="M472 57H488"/><path class="ar" d="M592 57H608"/><path class="ar" d="M712 57H728"/><path class="ar" d="M832 57H848"/>
+</svg>
+<figcaption>A document whose file hash and labels did not change since the last run skips steps 2 to 7 entirely: nothing parsed, nothing embedded, nothing paid.</figcaption>
+</figure>
+
+<details open><summary>1. Load <span class="tag t-built">Built</span></summary><div class="body">
+<p>Reads <code>knowledge_base_metadata.json</code> in the corpus folder. Every PDF must have an entry and every entry a file. The run stops before writing anything if:</p>
+<ul><li>a file has no entry, or an entry has no file;</li><li>a <code>doc_id</code> or filename is listed twice, or the id has odd characters (it becomes the first part of every passage id);</li><li>the document type is not Service Manual, SOP or Service Bulletin;</li><li>the access level is not <code>public</code> or <code>restricted</code>.</li></ul>
+<p class="why"><b>Why strict:</b> a restricted document that silently fell back to a readable default would leak. Refusing is cheaper than a leak. The file hash (SHA-256) is stored so changes are detected.</p>
+</div></details>
+
+<details><summary>2. Parse <span class="tag t-built">Built</span></summary><div class="body">
+<p>PDF to sections using <code>pdfplumber</code>. What it does:</p>
+<ul>
+<li>Finds headings by document type: manuals by <code>Chapter N</code> and <code>N.N</code> numbers, SOPs by <code>N. TITLE</code>; bulletins are one section called <code>full</code>.</li>
+<li>Skips page headers and footers (top 45 pt and bottom 55 pt) and the rotated RESTRICTED watermark.</li>
+<li>Turns each table row into one line with cells joined by <code> | </code>, and repairs log codes a narrow cell broke in two.</li>
+<li>Keeps the warning symbol (the font stores it as a NUL byte, which PostgreSQL refuses, so it is turned into a visible warning mark).</li>
+<li>Drops contents pages (dot leaders). Records page range, whether a section has a table, and whether it has a warning.</li>
+</ul>
+<p class="why"><b>Why not a plain text dump:</b> a repair step separated from its warning is dangerous. The structure (section, table, warning) is what lets the chunker keep them together.</p>
+</div></details>
+
+<details><summary>3. Chunk <span class="tag t-built">Built</span></summary><div class="body">
+<p>Sections become passages of about 400 tokens (estimated as 4 characters per token, so no tokenizer library) with 15 % overlap. A passage never crosses a section. Cut by meaning first, size second:</p>
+<ul>
+<li>one fault record (<code>Error E200 &mdash; ...</code>) per passage, so one fault's fix never sits next to another's;</li>
+<li>only whole lines are cut; a sentence or step that wrapped onto the next line stays together;</li>
+<li>every passage starts with a context line saying what it is about, and repeats the section's warnings, its fault record's title and its table's first row;</li>
+<li>overlap is taken only between pieces of the same text, never from one fault record into the next.</li>
+</ul>
+<figure>
+<svg viewBox="0 0 900 250" role="img" aria-label="Anatomy of one passage: context line, repeated warning, repeated record title, body, access tags">
+<rect class="c" x="20" y="14" width="560" height="222" rx="8"/>
+<rect class="a" x="32" y="26" width="536" height="30" rx="4"/><text x="44" y="46" class="m">[Service Manual EXAMPLE (PRODUCT-X) | 4.2 Belt drive]</text>
+<rect class="w" x="32" y="62" width="536" height="30" rx="4"/><text x="44" y="82" class="m">&#9888; Isolate mains before opening the cover.</text>
+<rect class="a" x="32" y="98" width="536" height="30" rx="4"/><text x="44" y="118" class="m">Error E200 &mdash; Belt motor overcurrent</text>
+<rect class="c" x="32" y="134" width="536" height="56" rx="4"/><text x="44" y="154" class="m">Step 1. Check belt tension ...</text><text x="44" y="172" class="m">Step 2. Inspect the drive roller ...</text>
+<rect class="b" x="32" y="196" width="536" height="30" rx="4"/><text x="44" y="216" class="m">FSA-CANARY-RESTRICTED-1a2b3c4d  (restricted passages only)</text>
+<text x="600" y="46">Context line: document, product, section.</text><text x="600" y="82">Section warning, repeated.</text><text x="600" y="118">Fault record title, repeated.</text><text x="600" y="156">The cut text (whole lines).</text><text x="600" y="216">Leak-check token (step 4).</text>
+</svg>
+<figcaption>Illustrative layout, not text from the corpus. The id is <code>doc_id:section_ref:n</code>, and the content hash covers the text plus access role plus product.</figcaption>
+</figure>
+<p class="why"><b>Why 400 tokens and 15 %:</b> long enough to hold a whole repair step with its warning, short enough that the vector means one thing. The numbers are settings (<code>Config</code>), not guesses carved in code, so the evaluation harness can compare other sizes.</p>
+</div></details>
+
+<details><summary>4. Tag <span class="tag t-built">Built</span></summary><div class="body">
+<p>Access role and product go on every passage. The step refuses an unknown role (never defaults to <code>public</code>), a passage with no product, and any text that already contains a canary prefix. A restricted passage gets a canary token <code>FSA-CANARY-&lt;ROLE&gt;-&lt;8 hex&gt;</code>, the same on every run so a re-run changes nothing.</p>
+<p class="why"><b>Why a canary:</b> the access rules are enforced in SQL and by row security. The canary is a third, independent alarm: if that token ever shows up for someone who may not read it, something leaked, and the Copilot drops the text before it is shown.</p>
+</div></details>
+
+<details><summary>5. Embed <span class="tag t-built">Built</span> <span class="tag t-warn">fake only so far</span></summary><div class="body">
+<p>Passages go to the embedding model 16 at a time. A failed batch is retried up to 5 times with waits of 2, 4, 8, 16 seconds (capped at 60 s), or the wait the service asks for. The model must return one vector of exactly 1536 numbers per passage or the document fails. Errors keep only the error type, because a provider message can quote the text.</p>
+<p>The default <code>fake</code> embedder produces stand-in vectors. It may only write to a database on this computer, because fake vectors would silently ruin search on a shared one.</p>
+<p class="why"><b>Why the model must match the backend:</b> a question is turned into a vector by the backend's embedder. Documents and questions are only comparable if the same model made both.</p>
+</div></details>
+
+<details><summary>6. Store <span class="tag t-built">Built</span></summary><div class="body">
+<p>One transaction per document: upsert the document row, upsert every passage (by id), delete passages of that document that are no longer in the file. If anything fails, nothing of that document is written. Skipping uses a stamp: file hash plus type, title, product, access and version, so changing a label (for example the access level) reloads the document even if the file is the same.</p>
+</div></details>
+
+<details><summary>7 and 8. Register and report <span class="tag t-built">Built</span></summary><div class="body">
+<p>A row in <code>kb.ingestion_runs</code> per run and one in <code>kb.ingestion_errors</code> per failed document (stage and a short safe message, never document text). Exit code 0 good, 1 some documents failed, 2 wrong settings (nothing written).</p>
+</div></details>
+</section>
+
+<section id="store">
+<h2>3. What the database holds <span class="tag t-built">Built</span></h2>
+<div class="table"><table>
+<tr><th>Table</th><th>What is in it</th></tr>
+<tr><td><code>kb.documents</code></td><td>doc id, type, title, product, version, file hash, access role, status (active / inactive), optional <code>required_certs</code></td></tr>
+<tr><td><code>kb.chunks</code></td><td>chunk id, document, section, text, <b>embedding</b> (vector 1536, HNSW index, cosine), <b>tsv</b> (full-text, GIN index), hash, access role, product, index status</td></tr>
+<tr><td><code>kb.ingestion_runs / _errors</code></td><td>what each run did and what failed</td></tr>
+<tr><td><code>app.resolved_cases, case_links, lessons, recommendations, recommendation_outcomes</code></td><td>the learning loop (chapter 8)</td></tr>
+<tr><td><code>app.retrieval_logs, shadow_runs</code></td><td>every search with its tier, hit count and milliseconds</td></tr>
+</table></div>
+<p><b>Who can write:</b> five database logins (app, agent, worker, ingest, migrator). Only <code>ingest</code> may write <code>kb.*</code>; the others have no write grant, and row-level security repeats the read rule as a second guard.</p>
+<div class="note"><b>Why one PostgreSQL and no separate vector service (D-019):</b> keyword search, vector search, access control and the business data sit in one place, so one SQL statement can filter by role and product and rank in the same query. One database is also one thing to back up, secure and run on a single VM.</div>
+</section>
+
+<section id="search">
+<h2>4. Search: keyword plus meaning, merged <span class="tag t-built">Built</span></h2>
+<p>One SQL statement returns two ranked lists. The <b>keyword list</b> uses the words of the question joined with OR (filler words dropped, only letters and digits kept so text can never be read as query syntax). The <b>vector list</b> uses the question's embedding. Each list takes 50 candidates. The access rule sits inside the statement:</p>
+<pre>active document  AND  passage indexed
+AND ( staff role  OR  passage is public/engineer-level  OR  passage role = caller's role
+      OR ( restricted AND caller holds the certificates for that product ) )
+AND product filter  AND  document-type filter</pre>
+<p>The two lists are merged by <b>reciprocal rank fusion (RRF)</b>: a passage at rank <i>r</i> in a list earns <code>1 / (60 + r)</code> from that list; the scores add. A passage found only by the vector list is dropped if its cosine similarity is below <code>retrieval.min_score</code>; one the keyword list found is always kept. Default <code>top_k</code> is 8.</p>
+<div class="demo" aria-labelledby="rrft">
+<b id="rrft">Try it: rank fusion with a toy example</b>
+<p class="why">Two ranked lists for one question. Move the constant to see why fusion rewards passages that appear in both lists.</p>
+<label for="k">Constant k = <span id="kv" class="mono">60</span></label>
+<input id="k" type="range" min="1" max="120" value="60">
+<div class="cols">
+ <div><b>Keyword list</b><ol class="rk" id="kw"></ol></div>
+ <div><b>Vector list</b><ol class="rk" id="vc"></ol></div>
+ <div><b>Fused result</b><ol class="rk" id="fu"></ol></div>
+</div>
+</div>
+<p class="why"><b>Why hybrid:</b> keywords catch exact fault codes and part numbers that meaning-based search blurs; vectors catch paraphrases ("won't start" vs "fails to initialise"). <b>Why RRF:</b> it needs only ranks, not comparable scores, so no tuning between a text score and a cosine score.</p>
+<div class="note warn"><b>Gap (planned C-7, reranking).</b> After fusion nothing re-scores the top results against the actual question. The plan adds a second stage: rules first (exact fault code and model, right product, document type by question, drop near-duplicates, case confidence), optionally a model that scores the top 10, with the rules as fallback.</div>
+</section>
+
+<section id="copilot">
+<h2>5. Engineer Copilot, one question end to end <span class="tag t-built">Built</span> <span class="tag t-warn">never run on a real model</span></h2>
+<figure>
+<svg viewBox="0 0 980 470" role="img" aria-label="Copilot flow from the engineer's question through guard, photo, facts, search, sufficiency, cited answer, verifier and output guard">
+<defs><marker id="arr2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+<style>.f{stroke:currentColor;stroke-width:1.4;fill:none;marker-end:url(#arr2)}</style>
+<g class="c"><rect x="10" y="20" width="150" height="46" rx="6"/><rect x="190" y="20" width="150" height="46" rx="6"/><rect x="370" y="20" width="150" height="46" rx="6"/><rect x="550" y="20" width="190" height="46" rx="6"/></g>
+<text x="85" y="40" text-anchor="middle" style="font-weight:600">Question</text><text x="85" y="56" text-anchor="middle" class="m">+ optional photo</text>
+<text x="265" y="40" text-anchor="middle" style="font-weight:600">Input guard</text><text x="265" y="56" text-anchor="middle" class="m">refuse &rarr; tell lead</text>
+<text x="445" y="40" text-anchor="middle" style="font-weight:600">Photo read</text><text x="445" y="56" text-anchor="middle" class="m">error codes, model</text>
+<text x="645" y="40" text-anchor="middle" style="font-weight:600">Job facts (database)</text><text x="645" y="56" text-anchor="middle" class="m">fault, causes, parts</text>
+<path class="f" d="M160 43H190"/><path class="f" d="M340 43H370"/><path class="f" d="M520 43H550"/>
+<rect class="a" x="550" y="110" width="190" height="46" rx="6"/><text x="645" y="130" text-anchor="middle" style="font-weight:600">Knowledge search</text><text x="645" y="146" text-anchor="middle" class="m">top 3, access by role</text>
+<path class="f" d="M645 66V110"/>
+<rect class="w" x="760" y="110" width="210" height="46" rx="6"/><text x="865" y="130" text-anchor="middle" style="font-weight:600">Safety procedure found?</text><text x="865" y="146" text-anchor="middle" class="m">yes: quote it word for word</text>
+<path class="f" d="M740 133H760"/>
+<rect class="c" x="10" y="200" width="200" height="60" rx="6"/><text x="110" y="222" text-anchor="middle" style="font-weight:600">Real model and no safety</text><text x="110" y="240" text-anchor="middle" style="font-weight:600">procedure?</text>
+<path class="f" d="M550 133H110V200" />
+<rect class="g" x="250" y="190" width="170" height="40" rx="6"/><text x="335" y="214" text-anchor="middle" class="m">1 rewrite the query</text>
+<rect class="g" x="250" y="240" width="170" height="40" rx="6"/><text x="335" y="264" text-anchor="middle" class="m">2 search top 8 again</text>
+<rect class="g" x="450" y="190" width="190" height="40" rx="6"/><text x="545" y="214" text-anchor="middle" class="m">3 is it enough? (model)</text>
+<rect class="g" x="450" y="240" width="190" height="40" rx="6"/><text x="545" y="264" text-anchor="middle" class="m">4 cited answer [S1][S2]</text>
+<rect class="g" x="670" y="190" width="200" height="40" rx="6"/><text x="770" y="214" text-anchor="middle" class="m">5 verifier (plain Python)</text>
+<rect class="g" x="670" y="240" width="200" height="40" rx="6"/><text x="770" y="264" text-anchor="middle" class="m">6 retry once, else no source</text>
+<path class="f" d="M210 230H250"/><path class="f" d="M420 210H450"/><path class="f" d="M545 230V240"/><path class="f" d="M640 260H670"/><path class="f" d="M770 230V240"/>
+<rect class="c" x="10" y="320" width="230" height="56" rx="6"/><text x="125" y="342" text-anchor="middle" style="font-weight:600">Otherwise: facts graph</text><text x="125" y="360" text-anchor="middle" class="m">compose from facts + passages</text>
+<path class="f" d="M110 260V320"/>
+<rect class="a" x="300" y="340" width="260" height="46" rx="6"/><text x="430" y="360" text-anchor="middle" style="font-weight:600">Output guard</text><text x="430" y="376" text-anchor="middle" class="m">unsafe &rarr; fixed safe reply</text>
+<rect class="a" x="600" y="340" width="230" height="46" rx="6"/><text x="715" y="360" text-anchor="middle" style="font-weight:600">Store + propose actions</text><text x="715" y="376" text-anchor="middle" class="m">answer, citations, verbatim flag</text>
+<path class="f" d="M240 348H300"/><path class="f" d="M770 280V318H430V340"/><path class="f" d="M560 363H600"/>
+<text x="20" y="430" class="m">Outcomes of the strict path: answered | no_source | blocked | unavailable. Anything that cannot be checked fails closed.</text>
+</svg>
+<figcaption>Simplified from <code>agents/copilot.py</code>, <code>graphs/copilot/fix_path.py</code> and <code>verify.py</code>. The strict path (green) runs only with a real model.</figcaption>
+</figure>
+
+<h3>What each stage does when it fails</h3>
+<div class="table"><table>
+<tr><th>Stage</th><th>Failure behaviour</th><th>Why</th></tr>
+<tr><td>Input guard refuses</td><td>Engineer gets a blocked reply; the lead is notified</td><td>Unsafe requests (for example bypassing a safety device) must be visible to a person</td></tr>
+<tr><td>Photo cannot be read</td><td>Answer continues; a note says the photo was not used</td><td>A bad photo should not block a text question</td></tr>
+<tr><td>Knowledge search fails</td><td>Answer from the job records alone, or "unavailable" on the strict path</td><td>Records are better than silence, but never a guess</td></tr>
+<tr><td>Query rewrite fails</td><td>The original question is used</td><td>A failing model may slow a search, never stop it. A code or model number the person typed is added back if the rewrite lost it</td></tr>
+<tr><td>"Is it enough?" says no</td><td>"No reliable source" message</td><td>Saying "I do not know" is the safe answer</td></tr>
+<tr><td>Verifier rejects the answer</td><td>One rewrite with the problems listed; second failure gives "no reliable source"</td><td>Retries are bounded so latency and cost are bounded</td></tr>
+<tr><td>Leak token in an answer</td><td>Answer blocked, event logged</td><td>Restricted text must never reach an uncleared role</td></tr>
+<tr><td>Output guard refuses</td><td>Fixed safe reply, no citations</td><td>The last line of defence on what the engineer sees</td></tr>
+</table></div>
+
+<div class="demo" aria-labelledby="vt">
+<b id="vt">Try it: the answer checker (illustrative text)</b>
+<p class="why">The verifier is plain Python with no model. Pick a draft answer; each line is checked against its cited source. Rules: a statement needs a citation, a citation must exist, and every number or code on the line must appear in a source that line cites (or in the question).</p>
+<div class="line" style="border-style:dashed"><b>[S1]</b> Check belt tension; the drive roller should spin freely. Torque the bolt to 12 Nm.<br><b>[S2]</b> Error E200 means the belt motor drew too much current.<br><b>Question:</b> E200 on the belt, what do I check?</div>
+<div class="btns" id="vbtn" role="group" aria-label="Draft answers">
+ <button type="button" aria-pressed="true" data-v="0">Good draft</button>
+ <button type="button" aria-pressed="false" data-v="1">Invented number</button>
+ <button type="button" aria-pressed="false" data-v="2">Missing citation</button>
+ <button type="button" aria-pressed="false" data-v="3">Cites a source that does not exist</button>
+</div>
+<div id="vout" aria-live="polite"></div>
+</div>
+</section>
+
+<section id="tiers">
+<h2>6. Tiers 1, 2 and 3 <span class="tag t-built">Built</span> <span class="tag t-gap">not one flow in the Copilot yet</span></h2>
+<div class="table"><table>
+<tr><th>Tier</th><th>What it searches</th><th>How</th><th>Cost</th></tr>
+<tr><td><b>1</b> (<code>fast1</code>)</td><td>Proven earlier cases</td><td>Exact model and fault code in SQL, no model call. Ranked by: seen on this machine before, symptom word overlap, confidence, how often seen. A case whose symptoms clearly differ is left out.</td><td>Milliseconds</td></tr>
+<tr><td><b>2</b> (<code>fast2</code>)</td><td>Proven earlier cases</td><td>Vector search over the published case passages, only cases for the same fault when it is known; needs similarity at or above a gate setting.</td><td>One embedding call</td></tr>
+<tr><td><b>3</b> (<code>hybrid</code>)</td><td>Manuals, SOPs, bulletins, lessons</td><td>The full search of chapter 4, then the cited answer of chapter 5.</td><td>Search + 2 to 4 model calls</td></tr>
+</table></div>
+<p><b>The gate (tiers 1 and 2):</b> the case is <code>active</code>, not stale, not under caution, and has no more failures than successes. Off unless <code>flags.fastpath_enabled</code> is true. Every try is logged with its tier and time; a background <b>shadow run</b> compares the fast answer with the full search and stores whether they agree, so the disagreement rate can be watched.</p>
+<div class="note warn"><b>Gap.</b> Today tiers 1 and 2 run when a ticket is triaged (they set the ticket's recommendation) and in the shadow run. The Copilot answer itself reads case advice from the job facts and then goes straight to tier 3. Planned C-1 makes it one path: tier 1, then 2, then 3, with the tier stored on every message.</div>
+<p class="why"><b>Why tiers:</b> a repair that has worked several times on the same fault is better evidence than a manual paragraph, and far cheaper to fetch. Manuals stay the fallback and the source for anything new.</p>
+</section>
+
+<section id="guards">
+<h2>7. Guardrails, retries and latency</h2>
+<h3>Guardrail layers, outermost first</h3>
+<div class="table"><table>
+<tr><th>#</th><th>Layer</th><th>Where</th><th>Status</th></tr>
+<tr><td>1</td><td>Content guard on the input; a refusal tells the lead</td><td>chat, Copilot, triage</td><td><span class="tag t-built">Built</span> <span class="tag t-warn">local rules only; Azure Content Safety never run</span></td></tr>
+<tr><td>2</td><td>Access rules in SQL, repeated by row-level security</td><td>every search</td><td><span class="tag t-built">Built</span></td></tr>
+<tr><td>3</td><td>Certificate check for restricted documents (search, answers, citations, section viewer)</td><td>SQL + <code>app.holds_certificates</code></td><td><span class="tag t-built">Built</span></td></tr>
+<tr><td>4</td><td>"Enough sources?" check</td><td>strict path</td><td><span class="tag t-built">Built</span> real model only</td></tr>
+<tr><td>5</td><td>Citation and value verifier</td><td>strict path</td><td><span class="tag t-built">Built</span></td></tr>
+<tr><td>6</td><td>Leak token check on passages and on the answer</td><td>strict path</td><td><span class="tag t-built">Built</span></td></tr>
+<tr><td>7</td><td>Safety procedures quoted word for word</td><td>Copilot</td><td><span class="tag t-built">Built</span></td></tr>
+<tr><td>8</td><td>Content guard on the output</td><td>chat, Copilot</td><td><span class="tag t-built">Built</span> same caveat as layer 1</td></tr>
+<tr><td>9</td><td>Instructions hidden inside a document or a customer message</td><td>tests</td><td><span class="tag t-plan">Planned C-6, H-5</span></td></tr>
+</table></div>
+<h3>Retries and timeouts as they are</h3>
+<div class="table"><table>
+<tr><th>Where</th><th>Setting</th></tr>
+<tr><td>Ingestion embedding</td><td>5 tries, wait 2 s doubling to 60 s, honours the service's retry-after, batch of 16</td></tr>
+<tr><td>Azure chat model</td><td>10 s timeout and 1 retry by default; both settable by environment names</td></tr>
+<tr><td>Azure content safety</td><td>timeout settable by environment name</td></tr>
+<tr><td>Answer verifier</td><td>2 attempts, the second with the list of problems</td></tr>
+<tr><td>Backend question embedding</td><td><span class="tag t-gap">no retry</span> (planned C-4)</td></tr>
+<tr><td>Whole answer</td><td><span class="tag t-gap">no time budget</span>: rewrite, "enough?", and up to two answer attempts can each wait their full timeout (planned C-3)</td></tr>
+</table></div>
+<p>Each graph node records tokens in and out, latency, status, model and cost, and each search is logged with its tier and milliseconds, so latency per stage can be read from the database today.</p>
+</section>
+
+<section id="learn">
+<h2>8. The self-learning loop <span class="tag t-built">Built</span> <span class="tag t-gap">three breaks</span></h2>
+<figure>
+<svg viewBox="0 0 980 370" role="img" aria-label="State machine of a learned case: candidate, probation, active, demoted, quarantined">
+<defs><marker id="arr3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+<style>.f3{stroke:currentColor;stroke-width:1.4;fill:none;marker-end:url(#arr3)}</style>
+<rect class="c" x="10" y="20" width="200" height="50" rx="6"/><text x="110" y="40" text-anchor="middle" style="font-weight:600">Job closed</text><text x="110" y="58" text-anchor="middle" class="m">settle &rarr; learn_case</text>
+<rect class="c" x="250" y="20" width="220" height="50" rx="6"/><text x="360" y="40" text-anchor="middle" style="font-weight:600">Duplicate?</text><text x="360" y="58" text-anchor="middle" class="m">same fingerprint or &ge; 0.92</text>
+<path class="f3" d="M210 45H250"/>
+<rect class="c" x="510" y="20" width="200" height="50" rx="6"/><text x="610" y="40" text-anchor="middle" style="font-weight:600">Link to old case</text><text x="610" y="58" text-anchor="middle" class="m">stored once</text>
+<path class="f3" d="M470 45H510"/>
+<rect class="w" x="250" y="120" width="170" height="50" rx="6"/><text x="335" y="140" text-anchor="middle" style="font-weight:600">candidate</text><text x="335" y="158" text-anchor="middle" class="m">never searchable</text>
+<path class="f3" d="M360 70V120"/><text x="370" y="98" class="m">new</text>
+<rect class="c" x="470" y="110" width="250" height="70" rx="6"/><text x="595" y="130" text-anchor="middle" style="font-weight:600">3 gates</text><text x="595" y="148" text-anchor="middle" class="m">customer confirmed the fix</text><text x="595" y="162" text-anchor="middle" class="m">cause + fix written; safety guard</text>
+<path class="f3" d="M420 145H470"/>
+<rect class="c" x="760" y="120" width="200" height="50" rx="6"/><text x="860" y="140" text-anchor="middle" style="font-weight:600">Lead decides</text><text x="860" y="158" text-anchor="middle" class="m">Approvals screen</text>
+<path class="f3" d="M720 145H760"/>
+<rect class="g" x="250" y="250" width="170" height="50" rx="6"/><text x="335" y="270" text-anchor="middle" style="font-weight:600">probation</text><text x="335" y="288" text-anchor="middle" class="m">published, embedded</text>
+<path class="f3" d="M860 170V215H335V250"/><text x="600" y="210" class="m">approve</text>
+<rect class="g" x="500" y="250" width="170" height="50" rx="6"/><text x="585" y="270" text-anchor="middle" style="font-weight:600">active</text><text x="585" y="288" text-anchor="middle" class="m">followed once and worked</text>
+<path class="f3" d="M420 275H500"/>
+<rect class="b" x="740" y="250" width="220" height="50" rx="6"/><text x="850" y="270" text-anchor="middle" style="font-weight:600">demoted / quarantined</text><text x="850" y="288" text-anchor="middle" class="m">withdrawn from search</text>
+<path class="f3" d="M670 275H740"/><text x="680" y="268" class="m">failures</text>
+<text x="10" y="330" class="m">Allowed moves: candidate &rarr; probation | active | quarantined; probation &rarr; active | demoted | quarantined;</text><text x="10" y="348" class="m">active &rarr; demoted | quarantined; demoted &rarr; probation | quarantined; quarantined &rarr; candidate.</text>
+</svg>
+<figcaption>From <code>learning/service.py</code>, <code>gates.py</code> and <code>feedback/outcomes.py</code>. A failure counts against a case only when the engineer actually followed the recommendation (attribution rule), so a ignored suggestion cannot ruin a good case.</figcaption>
+</figure>
+<h3>How a case is used and scored</h3>
+<ul>
+<li><b>Used by:</b> the triage recommendation, tiers 1 and 2, and the Copilot's "fix that worked before" and "already tried" lines. A case published to search is an ordinary passage of type <code>resolved_case</code>.</li>
+<li><b>Scored on the next close:</b> was the recommendation followed (two or more of its words appear in what the engineer did) and did it work. One failure raises a caution flag; demotion needs repeated failures and a bad share. Confidence is <code>(successes+1)/(successes+failures+2)</code>, multiplied by 0.8 while under caution.</li>
+<li><b>Repeat fault:</b> the same fault on the same machine within a configured number of days counts against the earlier fix, once.</li>
+<li><b>Failed fix:</b> the <code>reflect_failure</code> job builds a lesson only from what the engineer wrote. A model may reword it, but the reply is rejected if it adds words, numbers or a negation that were not in the engineer's text.</li>
+</ul>
+<h3>The three breaks</h3>
+<div class="table"><table>
+<tr><th>#</th><th>Finding in the code</th><th>Effect</th></tr>
+<tr><td>F1</td><td>Lessons are written as <code>candidate</code> and nothing promotes, publishes or reads them.</td><td>Failures change a counter but never teach the Copilot.</td></tr>
+<tr><td>F2</td><td><code>mark_stale</code>, which flags cases whose source document changed or was removed, is called only by tests.</td><td>A case built on a replaced manual stays "proven".</td></tr>
+<tr><td>F3</td><td><code>flags.learning_enabled</code> is false by default; only the local start-up script turns it on.</td><td>On a fresh server the loop silently does nothing.</td></tr>
+</table></div>
+<p>Also: <code>learning.probation_days</code> and <code>learning.demote_failure_rate</code> exist as settings but no code reads them; a case becomes active after a single followed success; there is no nightly re-check and no circuit breaker.</p>
+</section>
+
+<section id="customer">
+<h2>9. Customer chatbot <span class="tag t-built">Built</span></h2>
+<p>Safety guard in and out. Plain rules classify the message (greeting, yes, no, status, report). FAQ answers come first when no ticket is open. Severity is set from keywords, and a model may raise a level but never lower it. The assistant collects asset and problem, links an existing ticket or creates one exactly once (idempotency key per thread and asset), adds a safety note when severity is critical, and asks for a photo. Customers read no manuals (D-089): the chatbot is a ticket intake, not a knowledge search.</p>
+<p>Planned H-1 to H-6 add questions driven by the fault catalogue, fault suggestions the customer confirms, machine identification by serial or site, richer status answers, hidden-instruction and abuse guardrails, and a rules-only fallback.</p>
+</section>
+
+<section id="status">
+<h2>10. Built, missing, planned</h2>
+<div class="table"><table>
+<tr><th>Part</th><th>Built and tested locally</th><th>Missing or wrong</th><th>Planned steps</th></tr>
+<tr><td>Ingestion</td><td>Steps 1 to 8, skip unchanged, run records, 137 tests</td><td>Two loaders; no PDF upload from the screen; thin status; no replace or remove; no per-document certificates; no check after a load; Azure embeddings never run</td><td>I-1 to I-9</td></tr>
+<tr><td>Search</td><td>Hybrid, RRF, access in SQL and RLS</td><td>No reranking</td><td>C-7</td></tr>
+<tr><td>Copilot</td><td>Guards, facts, cited path, verifier, leak check</td><td>Tiers not one flow; searches twice; no time budget; no embedder retry; never on a real model</td><td>C-1 to C-6</td></tr>
+<tr><td>Customer chatbot</td><td>Rules, FAQ, ticket creation, safety note</td><td>Questions not driven by the fault; no fault suggestion</td><td>H-1 to H-6</td></tr>
+<tr><td>Learning</td><td>Case, duplicate check, gates, lead approval, scoring, demotion, repeat fault</td><td>F1 lessons dead end; F2 staleness never run; F3 flag off by default; unread settings; no breaker</td><td>S-1 to S-8</td></tr>
+</table></div>
+</section>
+
+<section id="after">
+<h2>11. After full development</h2>
+<p>The finished design keeps the same three jobs and one database. What changes is that every path is one path, every number is a setting, and every claim is measured.</p>
+<figure>
+<svg viewBox="0 0 1000 560" role="img" aria-label="Target design: one ingestion pipeline for folder and upload, the knowledge base with run records, a Copilot with tiers and reranking, and a learning loop that tells ingestion and search when something is stale">
+<defs><marker id="arr4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+<style>.f4{stroke:currentColor;stroke-width:1.4;fill:none;marker-end:url(#arr4)}.d4{stroke:var(--accent);stroke-width:1.4;fill:none;stroke-dasharray:5 4;marker-end:url(#arr4)}</style>
+<rect class="a" x="10" y="10" width="300" height="250" rx="8"/><text x="24" y="32" style="font-weight:600">A. One ingestion pipeline</text>
+<text x="24" y="56" class="m">Folder at start  |  lead uploads PDF,</text><text x="24" y="72" class="m">.md, .txt, .html (type, product,</text><text x="24" y="88" class="m">access, certificates, version)</text>
+<text x="24" y="112" class="m">same command for both: add / run</text><text x="24" y="130" class="m">parse &rarr; chunk &rarr; tag &rarr; embed</text>
+<text x="24" y="152" class="m">refuses fake/real vector mix</text><text x="24" y="170" class="m">replace in one step, remove audited</text>
+<text x="24" y="192" class="m">status per document, Retry button</text><text x="24" y="210" class="m">verify: every document searchable</text><text x="24" y="240" class="m">Embedded ONCE with the production model</text>
+<rect class="c" x="350" y="70" width="290" height="150" rx="8"/><text x="364" y="94" style="font-weight:600">PostgreSQL (local, then Azure)</text>
+<text x="364" y="118" class="m">kb.documents, kb.chunks (vector+text)</text><text x="364" y="136" class="m">runs + errors + embedder name</text><text x="364" y="154" class="m">resolved_cases, lessons, outcomes</text><text x="364" y="172" class="m">retrieval_logs (tier, ms), shadow_runs</text><text x="364" y="196" class="m">config values + flags, edited by the lead</text>
+<path class="f4" d="M310 130H350"/>
+<rect class="g" x="680" y="10" width="310" height="280" rx="8"/><text x="694" y="32" style="font-weight:600">B. Copilot</text>
+<text x="694" y="56" class="m">input guard &rarr; photo &rarr; job facts</text><text x="694" y="76" class="m">tier 1 exact case &rarr; tier 2 case meaning</text><text x="694" y="94" class="m">&rarr; tier 3 manuals (one search)</text>
+<text x="694" y="118" class="m">rerank: rules, optional model, fallback</text><text x="694" y="138" class="m">enough? &rarr; cited answer &rarr; verifier</text>
+<text x="694" y="158" class="m">time budget per stage; facts-only</text><text x="694" y="176" class="m">fallback when the model is slow</text><text x="694" y="198" class="m">tier + latency stored on every answer</text>
+<text x="694" y="222" class="m">output guard; leak check; verbatim safety</text><text x="694" y="250" class="m">Test harness: hit@3, hit@8, citations,</text><text x="694" y="268" class="m">no-source on out-of-scope, p50 / p95</text>
+<path class="f4" d="M640 130H680"/>
+<rect class="w" x="350" y="300" width="640" height="240" rx="8"/><text x="364" y="322" style="font-weight:600">D. Learning loop (values in the database, lead in control)</text>
+<text x="364" y="346" class="m">closed job &rarr; candidate &rarr; gates &rarr; lead &rarr; probation &rarr; active (N followed successes or days)</text>
+<text x="364" y="368" class="m">failed fix &rarr; lesson &rarr; same gates &rarr; lead &rarr; published as a known pitfall</text>
+<text x="364" y="390" class="m">document replaced or removed &rarr; stale cases leave tiers 1 and 2 and are re-checked</text>
+<text x="364" y="412" class="m">circuit breaker: failure rate over a window turns the fast path off</text>
+<text x="364" y="434" class="m">model only suggests: borderline duplicates, tidier summaries</text>
+<text x="364" y="456" class="m">threshold suggestions from the lead's own decisions; the lead accepts or not</text>
+<text x="364" y="478" class="m">Learning page: funnel, per-case results, breaker state, undo</text>
+<text x="364" y="512" class="m">A model never approves, publishes or changes a setting.</text>
+<rect class="c" x="10" y="300" width="300" height="240" rx="8"/><text x="24" y="322" style="font-weight:600">C. Customer chatbot</text>
+<text x="24" y="346" class="m">fault-driven questions (catalogue)</text><text x="24" y="366" class="m">fault suggestion, customer confirms</text><text x="24" y="386" class="m">machine by serial / model / site</text><text x="24" y="406" class="m">status with who, when, what waits</text><text x="24" y="426" class="m">hidden-instruction + abuse guards</text><text x="24" y="446" class="m">rules-only fallback, offer a person</text><text x="24" y="476" class="m">Still no manuals for customers.</text>
+<path class="d4" d="M350 330H320V240"/>
+<path class="d4" d="M500 300V220"/>
+</svg>
+<figcaption>Dashed arrows are the new links: learning publishes and withdraws knowledge, and ingestion tells learning when a document changed.</figcaption>
+</figure>
+
+<h3>The finished life of one PDF</h3>
+<ol class="talk">
+<li><div>The lead uploads a manual (or drops it in the corpus folder). The screen asks for type, product, access level and, for restricted documents, the certificates required.</div></li>
+<li><div>The same command parses it, cuts it, tags it, and embeds it with the production embedding model. A load with a different embedding model than the stored vectors is refused unless the lead forces a full re-embed.</div></li>
+<li><div>The document is replaced in one step. Cases that cited the old version are marked stale and leave the fast tiers until re-checked.</div></li>
+<li><div><code>verify</code> confirms the document is searchable; the retrieval check confirms its questions find the right passage. The status page shows loaded, skipped, failed, with the step and reason for any failure and a Retry button.</div></li>
+<li><div>An engineer asks a question. Tier 1, then tier 2, then tier 3. The answer cites passages, passes the verifier, and the screen shows which tier produced it and how long each stage took.</div></li>
+<li><div>The job closes, the customer confirms, the case passes its gates and waits for the lead. If it works again it becomes active; if it fails repeatedly the breaker and demotion pull it back.</div></li>
+</ol>
+</section>
+
+<section id="decisions">
+<h2>12. Decisions and the reasons for them</h2>
+<p>Each row has the choice, the reason, and how it is validated. <span class="tag t-built">Recorded</span> decisions are in <code>team/DECISIONS.md</code>. <span class="tag t-plan">Proposed</span> ones are part of the approved plan and get their numbers (from D-159) when built. Where a validation is not yet possible it says so.</p>
+
+<h3>Already taken</h3>
+<div class="table"><table>
+<tr><th>Decision</th><th>Reason</th><th>How it is validated</th></tr>
+<tr><td><b>One PostgreSQL with pgvector and full-text for knowledge (D-019, D-009 replaced)</b></td><td>One store means one SQL statement can filter by role and product and rank in the same query; one database to secure, back up and run. An external search service adds a second place for access rules to drift.</td><td>Access tests on the real database; the hybrid SQL test suite. Scale limits are not measured.</td></tr>
+<tr><td><b>Hybrid search merged by RRF (D-019)</b></td><td>Keywords find exact codes, vectors find paraphrases, RRF needs no score tuning.</td><td>Unit tests of the fusion; real retrieval quality is <span class="tag t-warn">unmeasured</span> until the harness (C-5) runs with real embeddings.</td></tr>
+<tr><td><b>Customers read no documents (D-089)</b></td><td>Service manuals are internal; a customer needs a ticket and status, not repair steps.</td><td>Tests: a customer search returns nothing; chat has no document retrieval.</td></tr>
+<tr><td><b>Restricted bulletins only for certified engineers and the lead (D-089, N1)</b></td><td>Some procedures are safe only for people holding a certificate; a missing certificate must mean no text and no citation.</td><td>Done 18 Dec: an uncertified engineer gets no restricted text or citation in search, answers or the section viewer; leak token as second alarm.</td></tr>
+<tr><td><b>Ingestion in its own repository, only <code>ingest</code> may write <code>kb.*</code> (D-053, D-088)</b></td><td>The API and agents can never corrupt knowledge; every write has one door.</td><td>Database grants checked by tests; the upload API only queues a job.</td></tr>
+<tr><td><b>Fake adapters by default, production refuses them</b></td><td>The whole system runs with no cloud account; a fake can never reach a real deployment by accident.</td><td>Startup refusal test; the fake embedder refuses a non-local database.</td></tr>
+<tr><td><b>Backend runs ingestion at start when the corpus folder exists (D-130)</b></td><td>One command gives a working setup; unchanged files are skipped so restarts are cheap.</td><td>Clean-clone test: fresh install loaded the corpus and all three logins worked.</td></tr>
+<tr><td><b>Chunk by meaning: one fault record per passage, warnings and table headers repeated</b></td><td>A fix next to the wrong fault, or a step without its warning, gives a wrong or unsafe answer.</td><td>Chunker tests on the real 24 PDFs (0 failures, 2,404 passages). Answer quality <span class="tag t-warn">unmeasured</span>.</td></tr>
+<tr><td><b>Cited answers must pass a plain-Python verifier (task 184)</b></td><td>A model cannot be trusted to check itself; deterministic rules cannot be talked around.</td><td>Verifier unit tests; real hallucination rate <span class="tag t-warn">unmeasured</span> until a real model runs.</td></tr>
+<tr><td><b>Fail closed: "no reliable source" over a guess</b></td><td>A wrong repair step costs more than an unanswered question.</td><td>Tests of each failure path; out-of-scope scoring planned in C-5.</td></tr>
+<tr><td><b>Safety procedures quoted word for word</b></td><td>Rewording a safety step can change its meaning.</td><td>Tests that the procedure text is verbatim.</td></tr>
+<tr><td><b>A new learned case waits for the lead (N2, task 700); candidates never reach search (task 701)</b></td><td>Money, safety and legal consequences stay with a named person; an unreviewed fix must not steer engineers.</td><td>Done 18 Dec: nothing reaches search without approval; audit entry per decision.</td></tr>
+<tr><td><b>A failure counts only if the fix was followed (tasks 610, 623, 625)</b></td><td>An engineer who ignored the suggestion must not damage a good case.</td><td>Tests of the attribution rule and demotion.</td></tr>
+<tr><td><b>A model may only reword lessons, and is rejected if it adds anything (task 624)</b></td><td>A model that invents a cause would put a false fact into the knowledge base.</td><td>Faithfulness tests: added words, numbers or a negation are rejected.</td></tr>
+<tr><td><b>Three roles only; the lead holds all admin tools (D-111)</b></td><td>Simpler access model and screens; fewer ways to mis-grant.</td><td>Contract listing checked: the lead can reach every admin operation.</td></tr>
+<tr><td><b>Config values live in the database with bounds and scopes (task 690)</b></td><td>Changing a limit must not need a code release.</td><td>Config service tests; the settings screen reads them.</td></tr>
+<tr><td><b>No new libraries without approval; Python programs only for tools</b></td><td>Fewer things to install, audit and break on a teammate's laptop.</td><td>Dependency list unchanged by every step so far.</td></tr>
+</table></div>
+
+<h3>Proposed for the completion work</h3>
+<div class="table"><table>
+<tr><th>Decision</th><th>Reason</th><th>How it will be validated</th></tr>
+<tr><td><b>I-1: one pipeline writes every document; the upload calls it</b></td><td>Two cutters mean the same document differs by how it arrived and the cruder one is used on uploads. One writer also means one place to fix.</td><td>Test: the same PDF by folder and by upload gives identical passage ids and text.</td></tr>
+<tr><td><b>Embed with the production Azure model, locally, once; load Azure PostgreSQL last</b></td><td>Vectors from different models cannot be compared, and a local model would also mean a different vector size (column fixed at 1536), a new adapter and a new library. Using the real model makes local retrieval tests predict production.</td><td>Harness scores with real embeddings; re-run against Azure PostgreSQL gives the same hits.</td></tr>
+<tr><td><b>I-6: store which embedder built the vectors; refuse a mix unless forced</b></td><td>Mixed vectors silently break search; today only a hosted database is protected.</td><td>Test: fake then Azure without force stops with a clear message.</td></tr>
+<tr><td><b>Production server leaves the corpus setting empty; knowledge arrives by upload and approval</b></td><td>Restarts must not re-run ingestion or spend tokens.</td><td>Start-up test with no corpus setting makes no embedding call.</td></tr>
+<tr><td><b>I-4: removal switches a document off first, deletes later; lead only, audited, undoable</b></td><td>A withdrawn document must stop being cited at once, and a mistaken removal must be reversible.</td><td>Test: removed document never cited; undo restores it.</td></tr>
+<tr><td><b>No new migration for ingestion; the embedder name goes in the run record</b></td><td>Fewer schema changes, less risk to a shared database.</td><td>Migration list unchanged after I-1 to I-7; asked first if a step proves otherwise.</td></tr>
+<tr><td><b>C-1: tier 1, then tier 2, then tier 3, with one gate and the tier stored</b></td><td>A proven fix is better evidence and cheaper; storing the tier lets the lead see which path answers and what each costs.</td><td>Trace shows the tier on each message; shadow disagreement rate stays below a limit the lead sets.</td></tr>
+<tr><td><b>C-2/C-3: one search, a time budget per stage, facts-only fallback</b></td><td>Searching twice doubles embedding cost and latency; a slow model should not leave an engineer on site with an error.</td><td>Slow-model test: the engineer still gets job facts within the budget; embedding calls per question is 1.</td></tr>
+<tr><td><b>C-7: reranking as a new adapter slot with a rules step always on and a model step optional</b></td><td>Fusion orders by rank only; exact fault code and product are strong signals that cost nothing. A model rerank may help but costs latency, so it earns its place by measurement and falls back to rules when slow.</td><td>Harness reports hit@3 with and without; kept only if it improves and p95 latency stays in budget.</td></tr>
+<tr><td><b>C-6: run the strict path even when a safety procedure is found</b></td><td>Today those answers skip the source check; the procedure is still quoted word for word, but the rest of the answer should be checked too.</td><td>Test: an answer with an invented number is rejected even next to a safety procedure.</td></tr>
+<tr><td><b>H-1/H-2: fault-driven questions and a fault suggestion the customer confirms</b></td><td>Better tickets reduce triage errors; asking the customer to confirm keeps a person in the loop and avoids a wrong fault silently steering the job.</td><td>Conversation tests; share of tickets whose confirmed fault matches the engineer's final fault.</td></tr>
+<tr><td><b>H-5: rules-only fallback for the chatbot</b></td><td>A customer reporting a fault must always get an answer even if the model is down.</td><td>Model-down test still creates a ticket.</td></tr>
+<tr><td><b>S-2: lessons get the same gates and lead approval as cases, then publish as known pitfalls</b></td><td>A failed fix is the most valuable signal and is wasted today (F1); treating it like a case keeps the same safety rule.</td><td>Test: failed fix, approved lesson, next Copilot answer shows the pitfall; a rejected lesson never appears.</td></tr>
+<tr><td><b>S-3: ingestion calls <code>mark_stale</code> when a document is replaced or removed</b></td><td>A case built on a manual that changed is no longer proven (F2).</td><td>Test: replace a cited document, the case leaves tiers 1 and 2.</td></tr>
+<tr><td><b>S-1/S-4: switches and thresholds read from the database; active after N followed successes or a probation period</b></td><td>The lead should tune learning without a release; one lucky result must not promote a case; the flag must not be silently off on a new server.</td><td>Config tests; the installer reports the flag; a case with one success stays on probation.</td></tr>
+<tr><td><b>S-5: circuit breaker switches the fast path off, the lead switches it on</b></td><td>A bad case spreading through the fast tiers must stop without waiting for a person to notice; turning it back on stays human.</td><td>Autonomy tests (plan task 704): poisoned lesson, contradicting lessons, safety-critical lesson, breaker trips.</td></tr>
+<tr><td><b>S-6/S-7: a model or a tuner only suggests; the lead approves</b></td><td>The plan's own rule: money, safety and legal decisions go to a named human (task 626). Automatic tuning of thresholds could drift unnoticed.</td><td>Test: no code path lets a model call change a status, publish a passage or change a setting.</td></tr>
+<tr><td><b>Photos: Azure AI Vision adapter (I-9)</b> <span class="tag t-warn">awaiting your yes</span></td><td>A vision service reads error screens and labels more reliably than a general chat model and keeps the chat model for reasoning; the adapter would use plain HTTPS with the library already installed.</td><td>Not started; needs the resource and your approval.</td></tr>
+</table></div>
+<div class="note"><b>What "validated" means here.</b> A decision is validated when a test or measurement shows it behaves as the reason claims. Items marked unmeasured need a real model and the evaluation harness; until then they are reasoned choices, not proven ones.</div>
+</section>
+
+<section id="talk">
+<h2>13. Explaining it to the team</h2>
+<h3>The one-minute version</h3>
+<ol class="talk">
+<li><div>We cut every manual into passages that each hold one fault or one procedure, with its warning, and turn each passage into a list of 1536 numbers that captures its meaning.</div></li>
+<li><div>Both the text and the numbers live in PostgreSQL. A question is turned into numbers too. One SQL statement finds passages by words and by meaning, filtered by who is asking.</div></li>
+<li><div>The Copilot first looks for a repair that already worked on this fault, then for manual passages. It writes an answer that must cite its sources, and plain code checks every number against the sources. If it cannot, it says so.</div></li>
+<li><div>When a job closes and the customer confirms, the repair becomes a candidate. Three checks and the lead's approval make it searchable. If it works again it becomes trusted; if it keeps failing it is pulled.</div></li>
+</ol>
+<h3>Questions teammates will ask</h3>
+<details><summary>Why not let the model read the manuals directly?</summary><div class="body"><p>Manuals are far larger than a prompt, the cost grows per question, and access rules cannot be enforced inside a model. Search narrows the material to a few passages the caller may read, and the verifier checks the answer against exactly those.</p></div></details>
+<details><summary>Why can't we embed locally with a free model and move the vectors to Azure?</summary><div class="body"><p>Vectors from different models are not comparable, so the model that embeds the documents must embed every question forever. Our column is 1536 numbers; most free models produce other sizes, so we would need a migration, a new adapter and a new library, and the scores would not predict Azure. Embedding once with the production model from the office laptop gives the same testing benefit.</p></div></details>
+<details><summary>What stops the Copilot from showing a restricted bulletin to the wrong engineer?</summary><div class="body"><p>Four independent things: the SQL filter, row-level security, the certificate check, and the leak token that makes any escape visible. The token is checked on passages and on the final answer.</p></div></details>
+<details><summary>What if the model makes up a number?</summary><div class="body"><p>The verifier finds every number and code on each line, and each must appear in a source that line cites or in the question. One retry with the problems listed; after that the engineer sees "no reliable source". How often this fires on a real model is not measured yet.</p></div></details>
+<details><summary>Can the system teach itself something wrong?</summary><div class="body"><p>A case needs the customer's confirmation, a written cause and fix, a safety check and the lead's approval before it is searchable, and the lead can undo the decision. A model may reword lessons but is rejected if it adds anything. The weak points today are F1 to F3 in chapter 8; the plan closes them and adds a circuit breaker.</p></div></details>
+<details><summary>What is not proven yet?</summary><div class="body"><p>Everything that needs Azure: real embedding quality, real answer quality and hallucination rate, real content safety, latency on a real model, Linux and a real phone. The harness (C-5) and the office-laptop run (I-8) exist to turn those into numbers.</p></div></details>
+</section>
+
+<section id="glossary">
+<h2>14. Glossary</h2>
+<div class="table"><table>
+<tr><th>Term</th><th>Meaning</th></tr>
+<tr><td>Passage / chunk</td><td>A piece of a document of about 400 tokens that is stored and searched on its own</td></tr>
+<tr><td>Embedding / vector</td><td>A list of 1536 numbers that represents a text's meaning; similar meanings are close together</td></tr>
+<tr><td>pgvector, HNSW, cosine</td><td>The PostgreSQL extension that stores vectors, its fast approximate index, and the closeness measure used</td></tr>
+<tr><td>Hybrid search</td><td>Keyword search and vector search run together and merged</td></tr>
+<tr><td>RRF</td><td>Reciprocal rank fusion: merge ranked lists by adding 1 / (k + rank)</td></tr>
+<tr><td>Rerank</td><td>A second scoring of the top results against the question (planned)</td></tr>
+<tr><td>RAG</td><td>Retrieval-augmented generation: find sources first, then write an answer from them</td></tr>
+<tr><td>Canary</td><td>A token in restricted passages whose appearance for the wrong role proves a leak</td></tr>
+<tr><td>RLS</td><td>Row-level security: the database repeats the access rule on every row</td></tr>
+<tr><td>Tier 1 / 2 / 3</td><td>Exact proven-case match, meaning search over proven cases, full manual search</td></tr>
+<tr><td>Shadow run</td><td>A background comparison of the fast answer with the full search</td></tr>
+<tr><td>Probation / active / demoted / quarantined</td><td>The life stages of a learned case</td></tr>
+<tr><td>Fail closed</td><td>When something cannot be checked, show "no reliable source" rather than a guess</td></tr>
+<tr><td>Fake adapter</td><td>A stand-in for the AI, embeddings, safety service or storage so everything runs on a laptop</td></tr>
+</table></div>
+</section>
+<footer>Compiled on 18 December 2026 from the ingestion, retrieval, Copilot, feedback and learning code and the build plan. Nothing here has run against Azure. Decision numbers refer to <code>team/DECISIONS.md</code>; proposed ones get numbers when built.</footer>
+</main>
+</div>
+<script>
+(function(){
+  /* RRF demo */
+  var kw=['E200 belt overcurrent record','Belt tension procedure','Drive roller inspection','Error code index','Mains isolation warning'];
+  var vc=['Belt tension procedure','Motor current limits','E200 belt overcurrent record','Roller bearing wear','Startup self test'];
+  var k=document.getElementById('k'),kv=document.getElementById('kv');
+  function list(id,arr,both){var el=document.getElementById(id);el.innerHTML='';arr.forEach(function(t,i){var li=document.createElement('li');if(both&&both.indexOf(t)>-1)li.className='hit';li.innerHTML='<span>'+(i+1)+'. '+t+'</span>';el.appendChild(li);});}
+  function fuse(){var K=+k.value;kv.textContent=K;var s={};[kw,vc].forEach(function(l){l.forEach(function(t,i){s[t]=(s[t]||0)+1/(K+i+1);});});
+    var rows=Object.keys(s).map(function(t){return[t,s[t]];}).sort(function(a,b){return b[1]-a[1]||(a[0]<b[0]?-1:1);});
+    var both=kw.filter(function(t){return vc.indexOf(t)>-1;});
+    list('kw',kw,both);list('vc',vc,both);
+    var el=document.getElementById('fu');el.innerHTML='';
+    rows.slice(0,5).forEach(function(r,i){var li=document.createElement('li');if(both.indexOf(r[0])>-1)li.className='hit';li.innerHTML='<span>'+(i+1)+'. '+r[0]+'</span><span>'+r[1].toFixed(4)+'</span>';el.appendChild(li);});}
+  k.addEventListener('input',fuse);fuse();
+
+  /* answer checker demo (a small copy of the rules in verify.py, for teaching) */
+  var sources=['Check belt tension; the drive roller should spin freely. Torque the bolt to 12 Nm.','Error E200 means the belt motor drew too much current.'];
+  var question='E200 on the belt, what do I check?';
+  var drafts=[
+   ['Check the belt tension and that the drive roller spins freely. [S1]','Error E200 is a belt motor overcurrent. [S2]','Torque the bolt to 12 Nm. [S1]'],
+   ['Check the belt tension and that the drive roller spins freely. [S1]','Error E200 is a belt motor overcurrent. [S2]','Torque the bolt to 18 Nm. [S1]'],
+   ['Check the belt tension and that the drive roller spins freely. [S1]','Replace the motor controller board before anything else.','Error E200 is a belt motor overcurrent. [S2]'],
+   ['Check the belt tension. [S1]','Error E200 is a belt motor overcurrent. [S3]']
+  ];
+  function vals(t){var o={};(t.match(/\d+(?:[.,]\d+)?/g)||[]).forEach(function(n){o[n.replace(',','.')]=1;});(t.match(/\b[A-Za-z]{1,4}-?\d+[A-Za-z0-9]*\b/g)||[]).forEach(function(c){o[c.toUpperCase()]=1;});return o;}
+  function esc(t){return t.replace(/&/g,'&amp;').replace(/</g,'&lt;');}
+  function check(i){var out=document.getElementById('vout');out.innerHTML='';
+    drafts[i].forEach(function(line){var labels=(line.match(/\[S(\d+)\]/g)||[]).map(function(x){return +x.replace(/\D/g,'');});
+      var body=line.replace(/\[S\d+\]/g,'').trim(),msg='',ok=true;
+      if(!labels.length){ok=false;msg='no citation on this line';}
+      else{var bad=labels.filter(function(n){return n<1||n>sources.length;});
+        if(bad.length){ok=false;msg='cites a source that does not exist: S'+bad.join(', S');}
+        else{var known=vals(question);labels.forEach(function(n){Object.assign(known,vals(sources[n-1]));});
+          var unknown=Object.keys(vals(body)).filter(function(v){return!known[v];});
+          if(unknown.length){ok=false;msg='not in the cited source: '+unknown.join(', ');}}}
+      var d=document.createElement('div');d.className='line '+(ok?'ok':'no');d.innerHTML=esc(line)+'<br><b>'+(ok?'passes':'rejected: '+esc(msg))+'</b>';out.appendChild(d);});
+    var any=out.querySelector('.no'),s=document.createElement('p');s.innerHTML=any?'<b>Result:</b> the draft is sent back once with these problems; a second failure shows &ldquo;No reliable source&rdquo;.':'<b>Result:</b> the answer may be shown, and its citations are listed for the engineer.';out.appendChild(s);}
+  var btns=document.querySelectorAll('#vbtn button');
+  btns.forEach(function(b){b.addEventListener('click',function(){btns.forEach(function(x){x.setAttribute('aria-pressed','false');});b.setAttribute('aria-pressed','true');check(+b.dataset.v);});});
+  check(0);
+})();
+</script>
+</body>
+</html>
