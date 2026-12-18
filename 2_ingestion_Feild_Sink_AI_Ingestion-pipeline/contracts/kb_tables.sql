@@ -13,7 +13,8 @@ CREATE TABLE kb.documents (
     content_hash text,
     blob_path text,
     acl_role text,
-    status text NOT NULL DEFAULT 'active'
+    status text NOT NULL DEFAULT 'active',
+    required_certs text  -- backend migration 0011: certificates for a restricted document
 );
 
 CREATE TABLE kb.chunks (

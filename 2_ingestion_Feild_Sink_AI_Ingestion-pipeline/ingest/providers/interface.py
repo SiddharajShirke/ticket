@@ -39,6 +39,17 @@ class KnowledgeStore(Protocol):
         """Write a document and its chunks in one step. Returns how many old chunks were removed."""
 
     def deactivate(self, doc_id: str) -> None: ...
+
+    def is_removed(self, doc_id: str) -> bool:
+        """True when a person took the document out of search (status `removed`). A folder run
+        leaves it out, so it does not come back at the next start."""
+
+    def set_removed(self, doc_id: str, removed: bool) -> bool:
+        """Take a document out of search, or put it back. False when there was nothing to change."""
+
+    def last_embedder(self) -> str | None:
+        """The embedder of the newest run that wrote passages; None before the first one."""
+
     def start_run(self) -> str: ...
     def finish_run(self, report: RunReport) -> None: ...
     def log_error(self, run_id: str, stage: str, message: str) -> None: ...
@@ -47,7 +58,8 @@ class KnowledgeStore(Protocol):
 def stamp(doc: DocumentEntry) -> tuple:
     """File hash plus every manifest label that is written to the database. If any of them
     changes, the document is loaded again (the access role is copied onto every chunk)."""
-    return (doc.sha256, doc.doc_type, doc.title, doc.product_id, doc.acl_role, doc.version)
+    return (doc.sha256, doc.doc_type, doc.title, doc.product_id, doc.acl_role, doc.version,
+            doc.required_certs)
 
 
 def check_document(doc: DocumentEntry, chunks: list[Chunk], vectors: list[list[float]]) -> None:

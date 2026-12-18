@@ -23,10 +23,19 @@ interface Msg {
   citations: Citation[];
   streaming?: boolean;
   safety?: boolean;
+  tier?: CopilotMessage['tier'];
   actions?: CopilotAction[];
   error?: string;
   photos?: UploadedFile[];
 }
+
+// where the answer came from, in the engineer's words (K9)
+const TIER_LABEL: Record<string, string> = {
+  tier1: 'Proven fix: same model and fault',
+  tier2: 'Proven fix: a very similar problem',
+  tier3: 'From the manuals',
+  facts_only: 'From the job records',
+};
 
 const PROMPTS = ['What is the procedure for this fault?', 'Which safety steps apply before I open the panel?', 'Which parts and tools do I need?', 'The error came back after the fix. What next?'];
 
@@ -105,7 +114,7 @@ export default function CopilotScreen() {
           else if (m.event === 'citation') patchLast((x) => ({ ...x, citations: mergeCitations(x.citations, [m.data as unknown as Citation]) }));
           else if (m.event === 'message') {
             const final = m.data as unknown as CopilotMessage;
-            patchLast((x) => ({ ...x, text: final.text ?? x.text, citations: final.citations ?? x.citations, safety: !!final.safety_verbatim, actions: final.actions }));
+            patchLast((x) => ({ ...x, text: final.text ?? x.text, citations: final.citations ?? x.citations, safety: !!final.safety_verbatim, tier: final.tier, actions: final.actions }));
           } else if (m.event === 'error') patchLast((x) => ({ ...x, error: String(m.data.detail ?? m.data.message ?? 'The answer could not be completed.') }));
         },
       });
@@ -281,6 +290,11 @@ function Bubble({ m, onCite, onAction }: { m: Msg; onCite: (c: Citation) => void
                 {a.status === 'confirmed' ? `${a.label}: done` : a.label}
               </Button>
             ))}
+          </div>
+        ) : null}
+        {m.tier && TIER_LABEL[m.tier] && !m.safety ? (
+          <div style={{ marginBottom: 8 }}>
+            <Badge tone={m.tier === 'tier1' || m.tier === 'tier2' ? 'success' : 'neutral'}>{TIER_LABEL[m.tier]}</Badge>
           </div>
         ) : null}
         {m.safety ? (

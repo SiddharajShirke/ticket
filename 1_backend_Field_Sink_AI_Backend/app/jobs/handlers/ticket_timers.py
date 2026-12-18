@@ -25,3 +25,16 @@ def handle(payload: dict) -> None:
     expired = service.expire_offers(engine, get_config_service().require("offer.expiry_minutes"), notify=notify)
     closed = service.close_unreviewed(engine)
     log.info("ticket_timers: %d escalated, %d offers expired, %d closed without review", len(escalated), expired, len(closed))
+    if get_config_service().get("flags.learning_enabled"):  # learned cases whose probation is over (K5)
+        from app.modules.feedback.outcomes import learning_rules
+        from app.modules.learning.service import promote_due
+
+        promoted = promote_due(engine, **learning_rules())
+        if promoted:
+            log.info("ticket_timers: %d learned case(s) left probation", len(promoted))
+    if get_config_service().get("flags.fastpath_enabled"):  # the circuit breaker (K12)
+        from app.modules.retrieval.fastpath import breaker
+
+        seen = breaker.check(engine, get_config_service())
+        if seen["tripped"] or seen["cautioned"]:
+            log.warning("ticket_timers: circuit breaker %s", seen)

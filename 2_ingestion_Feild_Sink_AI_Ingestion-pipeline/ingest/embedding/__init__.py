@@ -16,6 +16,13 @@ TRIES = 5
 FIRST_WAIT, LONGEST_WAIT = 2.0, 60.0  # seconds
 
 
+def embedder_name(settings: Settings, env: Mapping[str, str]) -> str:
+    """Which model makes the vectors. Stored with every run, so two models are never mixed."""
+    if settings.embedder == "azure":
+        return f"azure:{env.get('AZURE_OPENAI_EMBED_DEPLOYMENT', '')}"
+    return settings.embedder
+
+
 def create_embedder(settings: Settings, env: Mapping[str, str]) -> Embedder:
     return azure.from_env(env) if settings.embedder == "azure" else FakeEmbedder()
 

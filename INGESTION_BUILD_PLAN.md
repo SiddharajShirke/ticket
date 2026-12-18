@@ -5,6 +5,14 @@ Parts: **A** ingestion (steps I-1 to I-9), **B** engineer Copilot RAG (C-1 to C-
 18 December 2026. Nothing in this plan is built yet. It waits for your yes (see "What I need from you").
 `B` = backend repo, `F` = frontend repo, `I` = ingestion repo.
 
+
+## Build status (18 Dec, end of day)
+All of K1 to K12 is built and tested on the laptop with the fake AI, on branch `feature/knowledge-rag-learning`.
+Decisions D-159 to D-170, contract changes CC-028 to CC-033, migration 0013. Not tested: Azure models and embedder
+(A1, A2 not in scope), a Linux server, real customer data. One part of S-6 is not built: a model tidying case
+summaries. Measured on the real corpus with the fake embedder: right document in the top 3 85% with the rules
+reranker (60% without), top 8 90%, right section 70%.
+
 ## The goal in one sentence
 A document goes in (a folder at start, or an upload on the lead screen) and comes out as searchable passages in the
 one PostgreSQL database, cut well, marked with who may read them, embedded by the same model the Copilot searches

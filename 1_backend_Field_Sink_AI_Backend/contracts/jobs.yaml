@@ -53,7 +53,8 @@ jobs:
         doc_type: {type: string}
         title: {type: string}
         product_id: {type: string}
-        acl_role: {type: string, enum: [public, engineer, lead]}
+        acl_role: {type: string, enum: [public, engineer, restricted, lead]}
+        required_certs: {type: array, items: {type: string}}  # restricted only: certificates needed to read it
         version: {type: string}
         blob_path: {type: string}      # where the uploaded file is in Blob
         file_name: {type: string}

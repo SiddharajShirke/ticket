@@ -37,6 +37,7 @@ export const ROUTES: RouteEntry[] = [
   { role: 'lead', path: '/lead/escalations', screen: lazy(() => import('../features/lead/escalations/Escalations')) },
   { role: 'lead', path: '/lead/tool-gateway', screen: lazy(() => import('../features/shared/tool-gateway/ToolGateway')) },
   { role: 'lead', path: '/lead/knowledge', screen: lazy(() => import('../features/lead/knowledge/KnowledgeAdmin')) },
+  { role: 'lead', path: '/lead/learning', screen: lazy(() => import('../features/lead/knowledge/LearningPage')) },
   { role: 'lead', path: '/lead/team', screen: lazy(() => import('../features/lead/admin/TeamUsers')) },
   { role: 'lead', path: '/lead/contacts', screen: lazy(() => import('../features/lead/admin/CustomerContacts')) },
   { role: 'lead', path: '/lead/settings', screen: lazy(() => import('../features/lead/admin/Settings')) },

@@ -11,7 +11,7 @@ from ingest.chunking import chunk_document, estimate_tokens
 from ingest.config import Config
 from ingest.embedding import embed_all
 from ingest.models import DocumentEntry, RunReport
-from ingest.parsers.pdf import ParseError, parse
+from ingest.parsers import ParseError, parse
 from ingest.providers.interface import Embedder, EmbeddingError, KnowledgeStore, stamp
 from ingest.tagging import TaggingError, tag
 
@@ -25,7 +25,7 @@ def _load(doc, embedder, store, config, sleep, report):
     try:
         sections = parse(doc)
         stage = "chunk"
-        chunks, _ = chunk_document(doc, sections, config)
+        chunks, empty = chunk_document(doc, sections, config)
         stage = "tag"
         chunks = tag(chunks)
         if not chunks:  # a document without text would silently disappear from search
@@ -43,9 +43,14 @@ def _load(doc, embedder, store, config, sleep, report):
         report.chunks_written += len(chunks)
         report.chunks_deleted += removed
         report.estimated_tokens += sum(estimate_tokens(c.text) for c in chunks)
+        report.missing_sections += [f"{doc.doc_id}:{ref}" for ref in empty]
+        report.documents.append({"doc_id": doc.doc_id, "state": "loaded", "chunks": len(chunks),
+                                 "removed": removed, "empty_sections": list(empty)})
         return None
     report.failed += 1
     report.failures.append(f"{doc.doc_id} ({stage}): {message}")
+    report.documents.append({"doc_id": doc.doc_id, "state": "failed", "stage": stage,
+                             "reason": message.removeprefix(f"{doc.doc_id}: ")})
     store.log_error(report.run_id, stage, f"{doc.doc_id}: {message}")
     return stage
 
@@ -58,12 +63,19 @@ def run(
     *,
     force: bool = False,
     sleep: Callable[[float], None] = time.sleep,
+    embedder_name: str = "",
 ) -> RunReport:
     """Load the documents. A document whose file did not change is skipped unless `force`."""
-    report = RunReport(run_id=store.start_run())
+    report = RunReport(run_id=store.start_run(), embedder=embedder_name,
+                       dimensions=embedder.dimensions)
     for doc in documents:
+        if store.is_removed(doc.doc_id):  # a person took it out; only `restore` brings it back
+            report.skipped += 1
+            report.documents.append({"doc_id": doc.doc_id, "state": "removed"})
+            continue
         if not force and store.document_stamp(doc.doc_id) == stamp(doc):
             report.skipped += 1  # nothing parsed, nothing embedded, nothing paid
+            report.documents.append({"doc_id": doc.doc_id, "state": "unchanged"})
             continue
         _load(doc, embedder, store, config, sleep, report)
     store.finish_run(report)

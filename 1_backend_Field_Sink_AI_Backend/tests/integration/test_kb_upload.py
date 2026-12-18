@@ -124,6 +124,13 @@ def test_the_file_name_cannot_escape_its_folder(api):
         service.safe_file_name("...")
 
 
+def test_learned_cases_and_lessons_cannot_be_uploaded(api):
+    client, url, _ = api
+    for kind in ("resolved_case", "lesson", "image_case"):
+        assert upload(client, doc_type=kind).status_code == 422
+    assert jobs(url) == []
+
+
 def test_text_documents_are_accepted(api):
     client, _url, blob = api
     r = upload(client, file_name="sop.md", content_base64=b64(b"# Lock-out\nApply lock-out first."), doc_type="sop")

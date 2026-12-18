@@ -2,16 +2,19 @@ import { useCallback, useMemo, useState } from 'react';
 import { api } from '../../../api/client';
 import type { components } from '../../../api/generated/schema';
 import { unwrap } from '../../../api/unwrap';
-import { Badge, Button, Empty, ErrorState, Loading, PageHeader, SearchInput, StatTile, StatusPill, Table, Tabs, type Column } from '../../../components';
+import { Badge, Button, ConfirmDialog, Empty, ErrorState, Loading, PageHeader, SearchInput, StatTile, StatusPill, Table, Tabs, useToast, type Column } from '../../../components';
 import { useApi } from '../../../hooks/useApi';
-import { formatDateTime, humanize, relativeTime } from '../../../lib/format';
+import { errorMessage, formatDateTime, humanize, relativeTime } from '../../../lib/format';
 import { allPages } from '../shared/data';
+import { IngestionRuns } from './IngestionRuns';
 import { LearnedCases } from './LearnedCases';
 import { PendingFixes } from './PendingFixes';
 import { UploadDocument } from './UploadDocument';
 
 type S = components['schemas'];
 type Tab = 'documents' | 'retrieval' | 'learning';
+// Only uploaded files can be replaced or removed here; learned cases and fault records belong to the learning loop.
+const FILE_TYPES = ['manual', 'sop', 'bulletin'];
 
 async function loadKnowledge() {
   const q = (cursor?: string) => ({ limit: 100, ...(cursor ? { cursor } : {}) });
@@ -25,7 +28,7 @@ async function loadKnowledge() {
 
 /**
  * Knowledge base admin under Service Lead (FSA-342 KB admin, FSA-650 retrieval logs, FSA-588 learning report).
- * API: GET /kb/documents, GET /kb/retrieval-logs, GET /learning/report, POST /kb/uploads.
+ * API: GET /kb/documents, GET /kb/retrieval-logs, GET /learning/report, POST /kb/uploads, GET /kb/ingestion-runs.
  * Proposed KB entries are approved in the Approvals queue (kind kb_entry).
  */
 export default function KnowledgeAdmin() {
@@ -34,6 +37,39 @@ export default function KnowledgeAdmin() {
   const [tab, setTab] = useState<Tab>('documents');
   const [query, setQuery] = useState('');
   const [type, setType] = useState('all');
+  const [uploads, setUploads] = useState(0);
+  const [replacing, setReplacing] = useState<S['KbDocument'] | null>(null);
+  const [removing, setRemoving] = useState<S['KbDocument'] | null>(null);
+  const [busyDoc, setBusyDoc] = useState('');
+  const toast = useToast();
+
+  async function remove(doc: S['KbDocument']) {
+    setBusyDoc(doc.doc_id);
+    try {
+      const done = unwrap(await api.DELETE('/kb/documents/{doc_id}', { params: { path: { doc_id: doc.doc_id } } }));
+      const stale = done.stale_cases?.length ?? 0;
+      toast.success(stale ? `Removed. ${stale} learned case(s) built on it will be checked again.` : 'Removed from search. You can restore it.');
+      setRemoving(null);
+      data.reload();
+    } catch (e) {
+      toast.error(errorMessage(e, 'Could not remove the document'));
+    } finally {
+      setBusyDoc('');
+    }
+  }
+
+  async function restore(doc: S['KbDocument']) {
+    setBusyDoc(doc.doc_id);
+    try {
+      unwrap(await api.POST('/kb/documents/{doc_id}/restore', { params: { path: { doc_id: doc.doc_id } } }));
+      toast.success('Restored. The Copilot answers from it again.');
+      data.reload();
+    } catch (e) {
+      toast.error(errorMessage(e, 'Could not restore the document'));
+    } finally {
+      setBusyDoc('');
+    }
+  }
 
   const docs = useMemo(() => (data.status === 'ready' ? data.data.docs : []), [data]);
   const types = useMemo(() => [...new Set(docs.map((d) => d.doc_type))], [docs]);
@@ -68,6 +104,25 @@ export default function KnowledgeAdmin() {
     { key: 'product', header: 'Product', render: (d) => (d.product_id ? <code>{d.product_id}</code> : '—'), sortValue: (d) => d.product_id ?? '' },
     { key: 'version', header: 'Version', render: (d) => d.version ?? '—', sortValue: (d) => d.version ?? '' },
     { key: 'status', header: 'Status', render: (d) => <StatusPill status={d.status} />, sortValue: (d) => d.status },
+    {
+      key: 'actions',
+      header: 'Actions',
+      render: (d) =>
+        !FILE_TYPES.includes(d.doc_type) ? null : d.status === 'removed' ? (
+          <Button size="sm" variant="secondary" busy={busyDoc === d.doc_id} onClick={() => void restore(d)}>
+            Restore
+          </Button>
+        ) : d.status === 'active' ? (
+          <div className="fs-row">
+            <Button size="sm" variant="ghost" onClick={() => setReplacing(d)}>
+              Replace
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => setRemoving(d)}>
+              Remove
+            </Button>
+          </div>
+        ) : null,
+    },
   ];
   const logColumns: Column<S['RetrievalLog']>[] = [
     { key: 'query', header: 'Query', render: (l) => <span>{l.query}</span>, sortValue: (l) => l.query },
@@ -149,8 +204,30 @@ export default function KnowledgeAdmin() {
       <div className="fs-grid-2">
         <PendingFixes />
         <LearnedCases />
-        <UploadDocument products={[...new Set(docs.map((d) => d.product_id ?? '').filter(Boolean))]} onDone={data.reload} />
+        <UploadDocument
+          key={replacing?.doc_id ?? 'new'}
+          products={[...new Set(docs.map((d) => d.product_id ?? '').filter(Boolean))]}
+          replacing={replacing}
+          onCancelReplace={() => setReplacing(null)}
+          onDone={() => {
+            setUploads((n) => n + 1);
+            setReplacing(null);
+            data.reload();
+          }}
+        />
+        <IngestionRuns refreshKey={uploads} />
       </div>
+
+      <ConfirmDialog
+        open={removing !== null}
+        title={`Remove ${removing?.title ?? 'this document'}?`}
+        description="It stops appearing in search and Copilot answers at once. Learned cases built on it are checked again. The file is kept, so you can restore it."
+        confirmLabel="Remove"
+        tone="danger"
+        busy={removing !== null && busyDoc === removing.doc_id}
+        onConfirm={() => removing && void remove(removing)}
+        onCancel={() => setRemoving(null)}
+      />
     </div>
   );
 }

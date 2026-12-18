@@ -82,13 +82,29 @@ def test_a_closed_job_becomes_a_case_that_outcomes_then_score(api, monkeypatch):
     assert one(engine, "SELECT status FROM app.resolved_cases WHERE case_id = :c", c=case_id) == "probation"
     assert one(engine, "SELECT count(*) FROM kb.chunks WHERE doc_id = :d", d=f"case-{case_id}") == 1
 
-    # the next ticket with this fault is recommended the case; followed and worked makes it active
+    # the next tickets with this fault are recommended the case. One followed success is not enough any more
+    # (learning.min_successes_to_activate, default 2); the second makes it active.
+    for n, wanted in ((1, "probation"), (2, "active")):
+        ticket = tk.create_ticket(engine, "c-1", "a1", f"E202 again {n}", "medium")["ticket_id"]
+        with engine.begin() as c:
+            c.execute(text("INSERT INTO app.recommendations (rec_id, ticket_id, tier, fix, resolved_case_id) "
+                           "VALUES (:r, :t, 'full', 'Replace the conveyor belt motor', :c)"),
+                      {"r": f"rec-ok{n}", "t": ticket, "c": case_id})
+        outcomes.record(engine, ticket, True, "Replaced the conveyor belt motor")
+        assert one(engine, "SELECT status FROM app.resolved_cases WHERE case_id = :c", c=case_id) == wanted
+
+    # K9: now proven, the Copilot offers it first (tier 1: same model and fault code), with no embedding at all
+    copilot.post_message(engine, claims, session["session_id"], "What should I do about E202?")
+    answer = copilot.last_answer(engine, claims, session["session_id"])
+    assert answer["tier"] == "tier1" and "worked before" in answer["text"]
+    assert "Replaced the conveyor belt motor" in answer["text"]
+    assert answer["citations"][0]["doc_id"] == f"case-{case_id}"
+    copilot.post_message(engine, claims, session["session_id"], "Which parts are in stock?")
+    assert copilot.last_answer(engine, claims, session["session_id"])["tier"] != "tier1"  # not a fix question
     second = tk.create_ticket(engine, "c-1", "a1", "E202 again", "medium")["ticket_id"]
     with engine.begin() as c:
         c.execute(text("INSERT INTO app.recommendations (rec_id, ticket_id, tier, fix, resolved_case_id) "
                        "VALUES ('rec-x', :t, 'full', 'Replace the conveyor belt motor', :c)"), {"t": second, "c": case_id})
-    outcomes.record(engine, second, True, "Replaced the conveyor belt motor")
-    assert one(engine, "SELECT status FROM app.resolved_cases WHERE case_id = :c", c=case_id) == "active"
     # a failure counts only when the recommendation was followed
     outcomes.record(engine, second, False, "Changed a fuse in the control box")
     assert one(engine, "SELECT failure_count FROM app.resolved_cases WHERE case_id = :c", c=case_id) == 0

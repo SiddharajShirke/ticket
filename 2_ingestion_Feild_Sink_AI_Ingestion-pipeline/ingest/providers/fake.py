@@ -60,6 +60,23 @@ class FakeStore:
         if doc_id in self.documents:
             self.documents[doc_id] = (self.documents[doc_id][0], "inactive")
 
+    def is_removed(self, doc_id: str) -> bool:
+        return self.documents.get(doc_id, (None, None))[1] == "removed"
+
+    def set_removed(self, doc_id: str, removed: bool) -> bool:
+        old, new = ("active", "removed") if removed else ("removed", "active")
+        if self.documents.get(doc_id, (None, None))[1] != old:
+            return False
+        self.documents[doc_id] = (self.documents[doc_id][0], new)
+        return True
+
+    def last_embedder(self) -> str | None:
+        for run in reversed(list(self.runs.values())):
+            counts = run.get("counts") or {}
+            if counts.get("embedder") and counts.get("chunks_written"):
+                return counts["embedder"]
+        return None
+
     def start_run(self) -> str:
         run_id = uuid.uuid4().hex
         self.runs[run_id] = {"status": "running"}

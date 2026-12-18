@@ -93,8 +93,8 @@ def test_bulletin_has_full_steps_parts_and_compliance(tmp_path):
 @pytest.mark.parametrize(
     "doc_type, pages, message",
     [
-        ("manual", [[text("Just words.", 100)]], "no numbered headings"),
-        ("sop", [[text("Just words.", 100)]], "no numbered headings"),
+        ("manual", [[]], "no text"),
+        ("sop", [[], []], "no text"),
         ("bulletin", [[]], "no text"),
         ("manual", [[text("1.1 A", 100, 13, True), text("b", 120), text("1.1 A", 140, 13, True)]],
          "appears twice"),
@@ -103,6 +103,16 @@ def test_bulletin_has_full_steps_parts_and_compliance(tmp_path):
 def test_bad_documents(tmp_path, doc_type, pages, message):
     with pytest.raises(ParseError, match=message):
         parse(doc(write_pdf(tmp_path / "x.pdf", pages), doc_type))
+
+
+@pytest.mark.parametrize("doc_type", ["manual", "sop"])
+def test_a_pdf_in_another_layout_is_cut_by_page(tmp_path, doc_type):
+    pages = [[text("Our own notes", 100, 14, True), text("Check the fan.", 130)],
+             [text("WARNING: switch off first.", 100), text("Then open it.", 120)]]
+    sections = parse(doc(write_pdf(tmp_path / "x.pdf", pages), doc_type))
+    assert [s.section_ref for s in sections] == ["p1", "p2"]
+    assert sections[0].text.splitlines()[0].endswith(", page 1")
+    assert "Check the fan." in sections[0].text and sections[1].has_warning
 
 
 def test_a_code_broken_by_a_table_cell_is_joined():

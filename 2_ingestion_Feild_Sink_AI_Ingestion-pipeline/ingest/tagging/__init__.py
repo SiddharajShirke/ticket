@@ -10,7 +10,8 @@ from dataclasses import replace
 
 from ingest.models import Chunk
 
-ACL_ROLES = ("engineer", "restricted")  # customers read no documents (D-089)
+# customers read no documents (D-089); "lead" is for the lead only
+ACL_ROLES = ("engineer", "restricted", "lead")
 CANARY_PREFIX = "FSA-CANARY-"
 
 

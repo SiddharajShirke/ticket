@@ -16,12 +16,35 @@ DOC_TYPES = {"Service Manual": "manual", "SOP": "sop", "Service Bulletin": "bull
 # M1, D-089: customers read no documents, so "public" means engineers and staff here.
 # "restricted" is for certified engineers and leads; the backend checks the certificate (BD-5).
 ACCESS_ROLES = {"public": "engineer", "restricted": "restricted"}
+# `add` (one file, from the backend upload) also knows the stored names and the lead-only level
+ADD_ACCESS_ROLES = {
+    "public": "engineer", "engineer": "engineer", "restricted": "restricted", "lead": "lead",
+}
+FILE_SUFFIXES = (".pdf", ".md", ".markdown", ".txt", ".html", ".htm")
 REQUIRED = ("doc_id", "filename", "document_type", "title", "product_id", "access_level")
 DOC_ID = re.compile(r"^[A-Za-z0-9_.-]+$")  # it becomes the first part of every chunk id
+CERT = re.compile(r"^[A-Za-z0-9_.-]{1,40}$")
 
 
 class ManifestError(Exception):
     pass
+
+
+def certificates(value) -> str:
+    """Certificate codes as one ';'-separated text. Takes a list or a text with ; or , between."""
+    if not value:
+        return ""
+    parts = value if isinstance(value, list) else re.split(r"[;,]", str(value))
+    codes = []
+    for part in parts:
+        code = str(part).strip()
+        if not code:
+            continue
+        if not CERT.match(code):
+            raise ManifestError(f"bad certificate code {code!r}")
+        if code not in codes:
+            codes.append(code)
+    return ";".join(codes)
 
 
 def _entry(corpus: Path, raw: dict) -> DocumentEntry:
@@ -53,6 +76,7 @@ def _entry(corpus: Path, raw: dict) -> DocumentEntry:
         acl_role=ACCESS_ROLES[raw["access_level"]],
         version=str(version),
         sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
+        required_certs=certificates(raw.get("required_certs")),
     )
 
 
@@ -77,3 +101,40 @@ def load_documents(corpus: Path) -> list[DocumentEntry]:
     if extra:
         raise ManifestError(f"files without an entry: {', '.join(extra)}")
     return sorted(documents, key=lambda d: d.doc_id)
+
+
+def entry_from_file(path: Path, *, doc_id: str, doc_type: str, title: str, product_id: str,
+                    access: str = "engineer", version: str = "1",
+                    required_certs: str = "") -> DocumentEntry:
+    """A document entry for one file, checked the same way as a manifest entry. Used by `add`."""
+    problems = []
+    if not DOC_ID.match(doc_id or ""):
+        problems.append("the id may hold only letters, digits, _ . -")
+    if doc_type not in DOC_TYPES.values():
+        known = ", ".join(DOC_TYPES.values())
+        problems.append(f"unknown document type {doc_type!r} (use {known})")
+    if access not in ADD_ACCESS_ROLES:  # never fall back to a readable default
+        problems.append(f"unknown access level {access!r} (use {', '.join(ADD_ACCESS_ROLES)})")
+    if not (title or "").strip():
+        problems.append("a title is required")
+    if not (product_id or "").strip():
+        problems.append("a product is required")
+    if not (version or "").strip():
+        problems.append("a version is required")
+    if Path(path).suffix.lower() not in FILE_SUFFIXES:
+        problems.append(f"the file must end in {', '.join(FILE_SUFFIXES)}")
+    if not Path(path).is_file():
+        problems.append("the file was not found")
+    try:
+        certs = certificates(required_certs)
+    except ManifestError as exc:
+        problems.append(str(exc))
+    if problems:
+        raise ManifestError(f"{doc_id or '?'}: " + "; ".join(problems))
+    return DocumentEntry(
+        doc_id=doc_id, path=str(path), doc_type=doc_type, title=title.strip(),
+        product_id=product_id.strip(),
+        acl_role=ADD_ACCESS_ROLES[access], version=str(version).strip(),
+        sha256=hashlib.sha256(Path(path).read_bytes()).hexdigest(),
+        required_certs=certs,
+    )
