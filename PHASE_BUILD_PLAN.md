@@ -165,6 +165,36 @@ Test on the office laptop first, with every real service except deployment. Stop
 | 4H | All together: demo script, smoke tests, evaluation | tests written | the 20 tickets and 20 questions (task 667) |
 | 4I | Deployment | later (steps 5 to 8 above) | server and access |
 
+## Completion track K1 to K12: knowledge, Copilot, chatbot and self-learning (proposed 18 Dec, explain first)
+**Approved 18 Dec. The exact files, tests and checkpoints are in `FINAL_BUILD_PLAN.md`. Building starts when you write "start".**
+
+Runs on this laptop before Phase 4 steps 2 to 5. Full reasoning in `INGESTION_BUILD_PLAN.md`; the explainer page is the Claude artifact *How FieldServe RAG works*. Order puts ingestion and the learning loop first, because the Copilot depends on how documents are cut and because the learning loop currently has three breaks (lessons never published, staleness never run, switch off by default).
+
+| Step | Builds | Where | Done when (checked by) | Azure |
+|---|---|---|---|---|
+| K1 | **I-1** One pipeline: `fieldserve-ingest add <file>`; `.md`, `.txt`, `.html` read with Python's standard library; backend `ingest_run` job calls it; crude cutter removed for files (fault records and learned cases keep their own writers) | I, B | Same PDF by folder and by upload gives identical passage ids and text (test); ingestion and backend suites pass | No |
+| K2 | **I-2, I-3, I-5** PDF upload on the lead screen with type, product, access, version and certificates; status from the run record (loaded, removed, empty sections, failed step and reason); Retry | B, F, I | Upload a PDF, see it searchable, Copilot cites it; a broken PDF shows its step; certified engineer finds a certificate-restricted document, uncertified does not (tests, browser test) | No |
+| K3 | **I-4, S-3** Replace in one step; remove (lead only, audited, undoable); ingestion marks dependent learned cases stale | B, F, I | A removed document is never cited; a case on a replaced manual leaves tiers 1 and 2 (tests) | No |
+| K4 | **I-6, I-7** Embedder name stored per run, mix refused unless forced, token estimate; `verify` command; retrieval check (5 questions, grows to 20) in the backend `eval` folder | I, B | Fake then Azure without force stops; a deliberately broken document is caught (tests) | No |
+| K5 | **S-1, S-4** Learning switch on in install and checklist; probation days, demotion rate and minimum successes read from configuration; shown on the lead settings screen | B, F | One lucky success stays on probation; changing a value changes behaviour with no code change (tests) | No |
+| K6 | **S-2** Lessons get the gates and a lead decision; approved lessons published as known pitfalls; shown in Copilot and Triage | B, F | Failed fix, approved lesson, next Copilot answer shows the pitfall; a rejected lesson never appears (tests, browser test) | No |
+| K7 | **H-1, H-2, H-3** Fault-driven questions, fault suggestion the customer confirms, machine identification | B, F | Conversation tests: vague, several machines (tests) | No |
+| K8 | **H-4, H-5, H-6** Status answers, chatbot guardrails and rules-only fallback, conversation tests | B, F | Model-down test still creates a ticket; hidden-instruction test refused (tests) | No |
+| K9 | **C-1, C-2, C-3, C-4** One tier workflow with the tier stored on each message, one search, time budget per stage with facts-only fallback, embedder retries | B, F | Trace shows the tier; one embedding call per question; slow-model test still returns job facts (tests) | No |
+| K10 | **C-5, C-6** Test harness (top-3 and top-8 hit rate, citations, no-source on out-of-scope, median and slowest time per tier) and guardrail tests | B, I | Report saved; every guardrail test passes with the fake model | No |
+| K11 | **C-7** `reranker` adapter slot (fake, rules, model); rules step always on, model step optional with fallback | B | Harness shows top-3 hit rate with and without; kept only if it improves and time stays in budget | Model step needs it |
+| K12 | **S-5, S-6, S-7, S-8** Circuit breaker, model suggestions that never decide, threshold suggestions, Learning page for the lead | B, F | Autonomy tests (poisoned lesson, contradicting lessons, safety-critical lesson, breaker trips); no code path lets a model change a status, publish or change a setting | Real model optional |
+| A1 | **I-8** On the office laptop: embed all 2,404 passages once with the production embedding model, re-run `verify` and the harness, compare with the fake run | I, B | Real scores recorded | **Yes** |
+| A2 | **I-9** Azure AI Vision adapter (only if you say yes) | B | Similar photo case found with real vectors | **Yes** |
+
+### How each step runs (same rule as before)
+1. I explain the step in plain words: what changes for the user, which files and tables are touched, how it is checked. **You say yes.**
+2. Contract first (`B/contracts`, log `CC-028` on), then code, then the copy in `F`. Decisions go in `team/DECISIONS.md` (from D-159) and each repo's `DECISION.md`.
+3. Tests: new tests, `ruff`, the backend suite (and ingestion suite, `npm run check` when `F` changes), and the screen tried against the real local database. Anything not tested is reported as not tested.
+4. Local commit with no AI attribution. **Push only when you say "commit and push".**
+5. I report what was built, what was tested, what was not, and stop. If a test fails I stop and report it instead of going on.
+6. No new migration and no new library are expected. If a step needs one, I stop and ask first.
+
 ## Order and risk
 1. 1A, then 1B, 1C, 2, 3, 4. Stop after each part, show results, then continue.
 2. Phase 4 steps 3 to 5 cannot be done on this laptop.
