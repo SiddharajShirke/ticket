@@ -1,7 +1,15 @@
 # Final build plan: knowledge, Copilot, chatbot and self-learning
 
 18 December 2026. **Nothing here is built.** Building starts only when you write "start". After that I run the steps on my own, in order, and stop only at the five checkpoints below or when a test fails.
-`B` = backend repo, `F` = frontend repo, `I` = ingestion repo. Reasons for every choice: `INGESTION_BUILD_PLAN.md` and the Claude page *How FieldServe RAG works*.
+`B` = backend repo, `F` = frontend repo, `I` = ingestion repo. Reasons for every choice: `INGESTION_BUILD_PLAN.md` and the explainer page `RAG_EXPLAINER.html`.
+
+
+## Build status (18 Dec, end of day)
+All of K1 to K12 is built and tested on the laptop with the fake AI, on branch `feature/knowledge-rag-learning`.
+Decisions D-159 to D-170, contract changes CC-028 to CC-033, migration 0013. Not tested: Azure models and embedder
+(A1, A2 not in scope), a Linux server, real customer data. One part of S-6 is not built: a model tidying case
+summaries. Measured on the real corpus with the fake embedder: right document in the top 3 85% with the rules
+reranker (60% without), top 8 90%, right section 70%.
 
 ## What you approved (18 Dec)
 - Steps K1 to K12 in the order below, run on my own, with checkpoints.
@@ -46,7 +54,7 @@
 ## What I update as I go
 - After each step: `DECISION.md` (B, F, I), `team/DECISIONS.md`, `team/CONTRACT_LOG.md`.
 - At Checkpoints 1, 3 and 5: `team/SSOT.md` and `ingestion_plan/07_TASKS.md` (new tasks added), and `STATUS_PDF.pdf`.
-- The Claude page *How FieldServe RAG works* is updated at Checkpoint 5 to show what was built.
+- The explainer page `RAG_EXPLAINER.html` is updated at Checkpoint 5 to show what was built.
 
 ## What can go wrong in the build itself
 | Risk | What I do |

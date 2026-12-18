@@ -54,6 +54,9 @@ def factual_answer(question: str, facts: dict) -> str:
     if advice.get("already_tried"):  # said first and never left out: it must not be proposed again
         lines.append("Already tried on this job, did not work:")
         lines += [f"- {t['fix']}" for t in advice["already_tried"]]
+    if advice.get("pitfalls"):  # lessons the lead approved: a fix that looked right but was not
+        lines.append("Known pitfalls with this fault:")
+        lines += [f"- {p['text']}" for p in advice["pitfalls"]]
     tried = {t["case_id"] for t in advice.get("already_tried") or []}
     proven = [c for c in advice.get("worked") or [] if c["case_id"] not in tried]
     if proven and (everything or _wants(question, "fix", "repair", "history", "before", "similar")):

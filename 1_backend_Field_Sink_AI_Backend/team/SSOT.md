@@ -42,6 +42,7 @@ The full list is `team/DECISIONS.md`. The main ones:
 | Phase 2 (Integration Day 1 on Sat 12 Dec) | Thu 10 to Sat 12 Dec | Not started | |
 | Phase 3 (Integration Day 2 on Wed 16 Dec) | Sun 13 to Wed 16 Dec | Not started | |
 | Phase 4 (freeze 12:00, demo) | Thu 17 to Sun 20 Dec | Not started | |
+| Knowledge, RAG and learning (K1 to K12) | Fri 18 Dec | Done on the laptop with the fake AI (branch `feature/knowledge-rag-learning`) | Backend, ingestion, frontend and browser tests pass; see section 10 |
 
 ## 6. Task board
 Status values: `To Do`, `In Progress`, `In Review`, `Done`, `Blocked`. **Only the owner changes the status of their own row.** Tier: A core flow, B important extras, C hardening. SP = story points.
@@ -295,9 +296,9 @@ Status values: `To Do`, `In Progress`, `In Review`, `Done`, `Blocked`. **Only th
 | C3 | MCP tool schemas | `contracts/mcp/*.json` | 1.0.0 | M2 (sms), M1 (knowledge) | Phase 0 |
 | C4 | Ticket states | `spec/states.yaml` | 1.0.0 | M3 | Phase 0 |
 | C5 | Config registry | `config/registry.yaml` | 1.0.0 | M2 | Phase 0 |
-| C6 | DB migrations | `app/db/migrations/` | revision: (M1 fills) | table owners | Phase 0 |
+| C6 | DB migrations | `app/db/migrations/` | revision 0013 | table owners | 18 Dec (0013: Copilot answer tier) |
 | C7 | Fixtures | `fixtures/*.json` | 1.0.0 | M5 | Phase 0 |
-| C8 | Ports | `app/providers/*/interface.py` | 1.0.0 | M1 | Phase 0 |
+| C8 | Ports | `app/providers/*/interface.py` | 1.1.0 | M1 | 18 Dec (new `reranker` slot, D-169) |
 | C9 | Jobs and webhooks | `contracts/jobs.yaml` | 1.0.0 | M3 | Phase 0 |
 
 ## 8. Environments and resources (M1 fills in Phase 0, M5 completes on Day 1)
@@ -325,6 +326,7 @@ Part 2 and Part 7 of the master plan. No shell scripts. One branch per task. Eve
 | Sat 12 Dec | Integration 1 | | | | |
 | Wed 16 Dec | Integration 2 | | | | |
 | Sun 20 Dec | Rehearsal | | | | |
+| Fri 18 Dec | K1 to K12 local run | Backend, ingestion, frontend, browser journey | pass | M1 | Fake AI only. Retrieval on the real corpus: right document in top 3 85% (rules reranker), top 8 90%. Azure not tested. |
 
 ## 11. Blockers and bugs
 | ID | Date raised | Raised by | Blocked task | Needs what, from whom | Needed by | Status | Solved on |

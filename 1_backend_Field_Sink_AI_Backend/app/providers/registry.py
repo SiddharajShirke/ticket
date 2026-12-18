@@ -4,7 +4,9 @@ Convention: app/providers/<port>/<name>.py with
     IS_FAKE = True or False
     def create(): ...   # returns the adapter object
 Select it with the env var ADAPTERS__<PORT>=<name> (for example ADAPTERS__NOTIFIER=email).
-Default is "fake". The production startup guard refuses any adapter with IS_FAKE = True.
+Default is "fake", except the reranker: its rules step is on unless chosen otherwise, because the retrieval check
+showed it helps (K11: right document in the top 3 went from 60% to 85%). The production startup guard refuses any
+adapter with IS_FAKE = True.
 """
 import importlib
 from collections.abc import Callable
@@ -13,8 +15,9 @@ from dataclasses import dataclass
 from app.core.redaction import RedactingLLM
 from app.core.settings import Settings, get_settings
 
-PORTS = ("llm", "embedder", "vectorstore", "guard", "blobstore", "notifier", "service_system")
+PORTS = ("llm", "embedder", "vectorstore", "guard", "blobstore", "notifier", "service_system", "reranker")
 DEFAULT_ADAPTER = "fake"
+DEFAULTS = {"reranker": "rules"}
 
 
 class UnknownAdapterError(LookupError):
@@ -64,7 +67,7 @@ def _entry(port: str, name: str) -> Entry:
 def selected(settings: Settings | None = None) -> dict[str, str]:
     """Adapter name chosen for every port."""
     settings = settings or get_settings()
-    return {port: settings.adapters.get(port, DEFAULT_ADAPTER) for port in PORTS}
+    return {port: settings.adapters.get(port, DEFAULTS.get(port, DEFAULT_ADAPTER)) for port in PORTS}
 
 
 def is_fake(port: str, name: str) -> bool:

@@ -154,7 +154,7 @@ def _manual(doc: DocumentEntry, pages: list[list[Line]]) -> list[Section]:
                 heading_size = None
     sections = builder.build()
     if not any("." in s.section_ref for s in sections):
-        raise ParseError(f"{doc.doc_id}: no numbered headings found")
+        return _by_page(doc, pages)  # not our manual layout, for example a lead's own PDF
     return sections
 
 
@@ -169,8 +169,23 @@ def _sop(doc: DocumentEntry, pages: list[list[Line]]) -> list[Section]:
         else:
             builder.add(line)
     if not number:
-        raise ParseError(f"{doc.doc_id}: no numbered headings found")
+        return _by_page(doc, pages)  # not our SOP layout
     return builder.build()
+
+
+def _by_page(doc: DocumentEntry, pages: list[list[Line]]) -> list[Section]:
+    """For a PDF without the numbered headings of our manuals and SOPs: one section per page,
+    named after the document and the page, so a passage still says where it came from."""
+    sections = []
+    for page in _drop_repeated(pages):
+        if not page:
+            continue
+        number = page[0].page
+        section = _section(f"p{number}", f"{doc.title}, page {number}", page)
+        sections.append(replace(section, text=f"{doc.title}, page {number}\n{section.text}"))
+    if not sections:
+        raise ParseError(f"{doc.doc_id}: no text found in the file")
+    return sections
 
 
 def _precaution(lines: list[Line]) -> tuple[list[Line], Line | None]:

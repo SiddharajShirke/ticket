@@ -924,6 +924,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/learning/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The lead's Learning page: funnel, cases, fast path and breaker, answers by tier, suggestions. Read only. */
+        get: operations["getLearningOverview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/learning/cases": {
         parameters: {
             query?: never;
@@ -948,7 +965,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Learned fixes waiting for the lead */
+        /** Learned fixes and lessons waiting for the lead */
         get: operations["listLearnedFixes"];
         put?: never;
         post?: never;
@@ -967,7 +984,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Approve (publish) or reject a learned fix */
+        /** Approve (publish) or reject a learned fix or lesson */
         post: operations["decideLearnedFix"];
         delete?: never;
         options?: never;
@@ -1122,6 +1139,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/kb/documents/{doc_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Take a document out of search (kept; can be restored). Learned cases built on it become stale. */
+        delete: operations["removeKbDocument"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/kb/documents/{doc_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Put a removed document back into search (the undo of removeKbDocument) */
+        post: operations["restoreKbDocument"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/kb/uploads": {
         parameters: {
             query?: never;
@@ -1150,6 +1201,23 @@ export interface paths {
         get: operations["listIngestionRuns"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/kb/ingestion-runs/{run_id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Load a failed upload again (same file, same details) */
+        post: operations["retryIngestionRun"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1650,6 +1718,11 @@ export interface components {
             /** @description true when an official safety procedure is shown as written */
             safety_verbatim?: boolean;
             actions?: components["schemas"]["CopilotAction"][];
+            /**
+             * @description Which step answered. Only on assistant messages. tier1: a proven fix for this model and fault code. tier2: a proven fix found by meaning. tier3: manuals and procedures. facts_only: the job records only, or the model was too slow. no_answer: nothing found or the answer was blocked.
+             * @enum {string}
+             */
+            tier?: "tier1" | "tier2" | "tier3" | "facts_only" | "no_answer";
         };
         CopilotAction: {
             proposal_id: string;
@@ -1678,21 +1751,31 @@ export interface components {
             product_id?: string;
             version?: string;
             status: string;
+            /** @description who may read it: engineer, restricted, lead or public */
+            acl_role?: string;
+            /** @description certificates needed for a restricted document; empty means worked out from the product's repairs */
+            required_certs?: string[];
+            /** @description after remove or restore: learned cases that were marked stale because of it */
+            stale_cases?: string[];
         };
         KbDocumentPage: components["schemas"]["Page"] & {
             items?: components["schemas"]["KbDocument"][];
         };
         KbUploadRequest: {
             /** @enum {string} */
-            doc_type: "manual" | "sop" | "bulletin" | "resolved_case" | "lesson" | "image_case";
+            doc_type: "manual" | "sop" | "bulletin";
             title: string;
             product_id: string;
-            /** @description .md, .txt or .html (.pdf is loaded by the ingestion pipeline) */
+            /** @description .pdf, .md, .txt or .html; every file goes through the ingestion pipeline */
             file_name?: string;
             /** @description the file itself */
             content_base64?: string;
             /** @enum {string} */
             acl_role?: "public" | "engineer" | "restricted" | "lead";
+            /** @description certificates an engineer needs to read a restricted document */
+            required_certs?: string[];
+            /** @description an active document this file replaces; it keeps its id and gets the next version */
+            replaces_doc_id?: string;
         };
         IngestionRun: {
             run_id: string;
@@ -1701,9 +1784,22 @@ export interface components {
             started_at: string;
             /** Format: date-time */
             finished_at: string | null;
+            doc_id?: string;
+            title?: string;
+            file_name?: string;
+            /** @description what the pipeline did with the file (loaded, unchanged, failed); empty while waiting */
+            result?: string | null;
+            /** @description parse, chunk, tag, embed, write or start */
+            failed_step?: string | null;
+            /** @description why it failed; safe to show */
+            reason?: string | null;
+            /** @description sections of the file with no text */
+            empty_sections?: string[];
+            can_retry?: boolean;
             counts: {
                 documents?: number;
                 chunks?: number;
+                removed?: number;
             };
         };
         IngestionRunPage: components["schemas"]["Page"] & {
@@ -1730,6 +1826,13 @@ export interface components {
             fault_id: string;
             fix: string;
             hours?: number;
+            /**
+             * @description case: a fix that worked; lesson: a pitfall learned from a fix that failed (then case_id holds the lesson id and fix its text)
+             * @enum {string}
+             */
+            kind?: "case" | "lesson";
+            /** @description For the lead: a safety-critical lesson, or one that contradicts a proven fix (K12) */
+            note?: string;
         };
         LearnedFixes: {
             items: components["schemas"]["ResolvedCase"][];
@@ -1769,6 +1872,11 @@ export interface components {
             already_tried: {
                 fix?: string;
                 note?: string;
+            }[];
+            /** @description Approved lessons for this fault: fixes that did not work, and why (K6). */
+            pitfalls?: {
+                lesson_id?: string;
+                text?: string;
             }[];
         };
         JobNotes: {
@@ -1864,6 +1972,60 @@ export interface components {
         };
         AuditPage: components["schemas"]["Page"] & {
             items?: components["schemas"]["AuditEntry"][];
+        };
+        LearningOverview: {
+            /** @description Count per status (candidate, probation, active, demoted, quarantined), stale, lessons_waiting, lessons_active */
+            funnel: {
+                [key: string]: number;
+            };
+            cases: {
+                case_id: string;
+                status: string;
+                fix?: string | null;
+                successes?: number;
+                failures?: number;
+                caution?: boolean;
+            }[];
+            fast_path: {
+                enabled?: boolean;
+                disagreement?: {
+                    tier?: string;
+                    runs?: number;
+                    disagreement?: number;
+                    fast_ms?: number;
+                    full_ms?: number;
+                }[];
+                window_days?: number;
+                failure_limit?: number;
+                followed?: number;
+                failed?: number;
+                failure_rate?: number;
+                last_switched_off?: {
+                    at?: string | null;
+                    reason?: string | null;
+                } | null;
+            };
+            /** @description Copilot answers of the last 30 days per tier */
+            answers_by_tier: {
+                [key: string]: number;
+            };
+            suggestions: {
+                threshold: {
+                    current: number;
+                    suggested?: number | null;
+                    based_on: number;
+                    why: string;
+                };
+                duplicates: {
+                    case_id?: string;
+                    similar_to?: string;
+                    similarity?: number;
+                    /** @description same or different; empty when no model is selected */
+                    model_says?: string | null;
+                }[];
+            };
+            /** Format: date-time */
+            generated_at?: string;
         };
         LearningReport: {
             counts: {
@@ -3419,6 +3581,27 @@ export interface operations {
             };
         };
     };
+    getLearningOverview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearningOverview"];
+                };
+            };
+            503: components["responses"]["Problem"];
+        };
+    };
     listLearnedCases: {
         parameters: {
             query?: never;
@@ -3809,6 +3992,60 @@ export interface operations {
             };
         };
     };
+    removeKbDocument: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Same key + same body returns the first response. Accepted on every write. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                doc_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description removed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KbDocument"];
+                };
+            };
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+        };
+    };
+    restoreKbDocument: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Same key + same body returns the first response. Accepted on every write. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                doc_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description restored */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KbDocument"];
+                };
+            };
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+        };
+    };
     createKbUpload: {
         parameters: {
             query?: never;
@@ -3859,6 +4096,33 @@ export interface operations {
                     "application/json": components["schemas"]["IngestionRunPage"];
                 };
             };
+        };
+    };
+    retryIngestionRun: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Same key + same body returns the first response. Accepted on every write. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description queued again */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IngestionRun"];
+                };
+            };
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
         };
     };
     getKbSection: {

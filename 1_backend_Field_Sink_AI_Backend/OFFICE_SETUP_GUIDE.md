@@ -70,7 +70,7 @@ GitHub repository instead.
 
 ## 3. Push from the development laptop (second account)
 
-Claude Code cannot push for you. Run these yourself.
+The assistant cannot push for you. Run these yourself.
 
 **Step 1: make a clean staging folder** (outside OneDrive):
 
@@ -94,7 +94,7 @@ Get-ChildItem $dst -Recurse -Force -Include ".env",".env.local","*.pem" | Select
 
 `.env.example`, `.env.development` and `.env.mock` in the frontend hold only names and local addresses; they are meant to be pushed.
 
-**Step 2: commit and push** (use the identity of the second account; do not use the Claude Code identity):
+**Step 2: commit and push** (use the identity of the second account; do not use any assistant identity):
 
 ```powershell
 cd $dst

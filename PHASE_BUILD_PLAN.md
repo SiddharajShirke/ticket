@@ -168,7 +168,7 @@ Test on the office laptop first, with every real service except deployment. Stop
 ## Completion track K1 to K12: knowledge, Copilot, chatbot and self-learning (proposed 18 Dec, explain first)
 **Approved 18 Dec. The exact files, tests and checkpoints are in `FINAL_BUILD_PLAN.md`. Building starts when you write "start".**
 
-Runs on this laptop before Phase 4 steps 2 to 5. Full reasoning in `INGESTION_BUILD_PLAN.md`; the explainer page is the Claude artifact *How FieldServe RAG works*. Order puts ingestion and the learning loop first, because the Copilot depends on how documents are cut and because the learning loop currently has three breaks (lessons never published, staleness never run, switch off by default).
+Runs on this laptop before Phase 4 steps 2 to 5. Full reasoning in `INGESTION_BUILD_PLAN.md`; the explainer page is `RAG_EXPLAINER.html`. Order puts ingestion and the learning loop first, because the Copilot depends on how documents are cut and because the learning loop currently has three breaks (lessons never published, staleness never run, switch off by default).
 
 | Step | Builds | Where | Done when (checked by) | Azure |
 |---|---|---|---|---|

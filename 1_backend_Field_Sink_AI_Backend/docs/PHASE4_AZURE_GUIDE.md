@@ -16,6 +16,13 @@ create in Azure), *put* (which variable goes in which file), *switch on* (the on
 action in the app), *if it breaks* (cause and fix). **Stop at the first failure. Fix it before the next phase.**
 Every phase can be undone by setting its `ADAPTERS__...` value back to `fake` (or `local`) and restarting.
 
+Two switches from the knowledge build (18 Dec) to set on the server:
+- `flags.learning_enabled`: switch it on in the lead's Settings screen (it is off by default). Learned fixes then
+  leave probation after `learning.min_successes_to_activate` followed successes or `learning.probation_days`.
+- `ADAPTERS__RERANKER`: empty means the rules reranker (on). `azure` adds the model step over the top 10 once
+  `ADAPTERS__LLM=azure` works; `fake` switches reranking off. The fast path may switch itself off (circuit
+  breaker); switch `flags.fastpath_enabled` back on in Settings after checking the Learning page.
+
 ---
 
 ## 4.0 Rules and preparation (30 minutes, no code)

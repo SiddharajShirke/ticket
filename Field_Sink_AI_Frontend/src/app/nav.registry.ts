@@ -33,6 +33,7 @@ export const NAV: NavEntry[] = [
   { role: 'lead', path: '/lead/tool-gateway', label: 'Tool Gateway', icon: 'settings', group: 'Operations' },
   { role: 'lead', path: '/lead/analytics', label: 'Analytics', icon: 'chart', group: 'Operations' },
   { role: 'lead', path: '/lead/knowledge', label: 'Knowledge', icon: 'book', group: 'Knowledge' },
+  { role: 'lead', path: '/lead/learning', label: 'Learning', icon: 'chart', group: 'Knowledge' },
   // Service Lead: former Admin functions (no separate Admin role, route or login)
   { role: 'lead', path: '/lead/team', label: 'Team & users', icon: 'users', group: 'Administration' },
   { role: 'lead', path: '/lead/contacts', label: 'Customer contacts', icon: 'contact', group: 'Administration' },

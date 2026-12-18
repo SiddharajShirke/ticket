@@ -127,6 +127,17 @@ def customer_assets(engine: Engine, customer_id: str) -> list[dict]:
             "WHERE s.customer_id = :c ORDER BY a.serial_no"), {"c": customer_id})]
 
 
+def fault_catalogue(engine: Engine, model_ids: list[str]) -> list[dict]:
+    """The fault codes of these product models, for the chat to recognise or suggest a fault (H-1, H-2)."""
+    wanted = sorted({m for m in model_ids if m})
+    if not wanted:
+        return []
+    with engine.connect() as conn:
+        return [dict(r._mapping) for r in conn.execute(text(
+            "SELECT fault_id, model_id, code, coalesce(title, '') AS title, coalesce(severity, '') AS severity "
+            "FROM svc.fault_codes WHERE model_id = ANY(:m) ORDER BY code"), {"m": wanted})]
+
+
 def get_ticket(engine: Engine, ctx: RlsContext, ticket_id: str) -> dict:
     with rls_transaction(engine, ctx) as conn:
         row = conn.execute(text("SELECT * FROM svc.tickets WHERE ticket_id = :t"), {"t": ticket_id}).first()

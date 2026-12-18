@@ -24,7 +24,8 @@ class ConfigUpdate(BaseModel):
 def get_runtime_config():
     config = get_config_service()
     flags = {k.removeprefix("flags."): bool(config.get(k)) for k in config.specs if k.startswith("flags.")}
-    limit_keys = ("images.max_upload_mb", "review.deadline_hours")
+    limit_keys = ("images.max_upload_mb", "review.deadline_hours", "learning.min_successes_to_activate",
+                  "learning.probation_days", "learning.demote_after_failures", "learning.demote_failure_rate")
     return {"flags": flags, "languages": config.get("languages.supported") or [],
             "limits": {k: config.get(k) for k in limit_keys if config.get(k) is not None}}
 

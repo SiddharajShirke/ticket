@@ -122,7 +122,19 @@ keys:
   learning.demote_failure_rate:
     {type: number, min: 0, max: 1, default: 0.5, owner: M1, note: "Share of failures needed before a case can be demoted."}
   learning.probation_days:
-    {type: integer, min: 0, max: 365, default: null, owner: M1, todo: TODO-M1}
+    {type: integer, min: 0, max: 365, default: 14, owner: M1, note: "A case on probation with at least one followed success and no failure becomes active after this many days (K5). 0 switches the day rule off."}
+  learning.min_successes_to_activate:
+    {type: integer, min: 1, max: 50, default: 2, owner: M1, note: "Followed successes that take a case from probation to active (K5). Was 1 before."}
+  copilot.time_limit_seconds:
+    {type: integer, min: 2, max: 120, default: 20, owner: M1, note: "Longest wait for the Copilot's model step. When it is slower the engineer gets the job facts with a note, not an error (K9)."}
+  copilot.embed_retries:
+    {type: integer, min: 0, max: 5, default: 2, owner: M1, note: "Extra tries, with growing waits, when embedding the engineer's question fails (K9)."}
+  learning.breaker_window_days:
+    {type: integer, min: 1, max: 90, default: 7, owner: M1, note: "Circuit breaker (K12): days of followed fast-path fixes it looks at."}
+  learning.breaker_failure_rate:
+    {type: number, min: 0.1, max: 1, default: 0.5, owner: M1, note: "Circuit breaker (K12): share of failed fast-path fixes that switches the fast path off. A single case at this rate (3 tries or more) is put under caution."}
+  learning.breaker_min_outcomes:
+    {type: integer, min: 1, max: 1000, default: 6, owner: M1, note: "Circuit breaker (K12): fewest followed fast-path fixes in the window before it may switch the fast path off."}
   retrieval.top_k:
     {type: integer, min: 1, max: 50, default: 8, owner: M1, note: "Plan task 162: return the top 8 chunks with their ids (the Copilot then keeps the best 4)."}
   retrieval.min_score:

@@ -457,6 +457,9 @@ export const handlers: Record<string, Handler> = {
   'POST /webhooks/ticket-created': () => accepted({}),
   'GET /kb/ingestion-runs': (c) => page([], c.query),
   'POST /kb/uploads': () => problem(422, 'Unprocessable Entity', 'the mock has no file store'),
+  'POST /kb/ingestion-runs/{run_id}/retry': () => notFound('Ingestion run'),
+  'DELETE /kb/documents/{doc_id}': () => notFound('Document'),
+  'POST /kb/documents/{doc_id}/restore': () => notFound('Document'),
   'POST /notifications': (c) => {
     if (!c.body.user_id || !c.body.kind || !c.body.text) return problem(422, 'Unprocessable Entity', 'user_id, kind and text are required');
     const n: S['Notification'] = { notification_id: nextId('n'), user_id: c.body.user_id, kind: c.body.kind, text: c.body.text, read: false, created_at: iso() };
@@ -513,6 +516,18 @@ export const handlers: Record<string, Handler> = {
     return undo;
   },
   'GET /learning/approvals': () => json({ items: [] }),
+  'GET /learning/overview': (c) => {
+    const funnel: Record<string, number> = { stale: 0, lessons_waiting: 0, lessons_active: 0 };
+    for (const k of c.db.cases) funnel[k.status] = (funnel[k.status] ?? 0) + 1;
+    return {
+      funnel,
+      cases: [],
+      fast_path: { enabled: true, disagreement: [], window_days: 7, failure_limit: 0.5, followed: 0, failed: 0, failure_rate: 0, last_switched_off: null },
+      answers_by_tier: {},
+      suggestions: { threshold: { current: 0.92, suggested: null, based_on: 0, why: 'Needs at least two fixes you approved.' }, duplicates: [] },
+      generated_at: iso(),
+    };
+  },
   'POST /learning/approvals/{id}/decide': () => problem(404, 'Nothing is waiting in mock mode'),
   'GET /learning/report': (c) => {
     const counts: Record<string, number> = {};

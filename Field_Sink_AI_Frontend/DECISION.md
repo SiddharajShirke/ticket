@@ -104,5 +104,29 @@ The screens use the real backend. Work is on the branch `feature/local-e2e`, com
 - No backend file was changed for the redesign.
 - Not checked: a real phone, and speed on a mid-range phone.
 
+## K1: upload types (18 Dec)
+- The upload page offers manual, SOP and bulletin (lesson removed: lessons are not uploaded files). Contract copy updated.
+
+## K2: uploads card (18 Dec)
+- The upload form takes PDF files and, for a restricted document, the certificates needed.
+- New "Uploads" card on the Knowledge page: waiting, loaded (passages), unchanged, or failed with step and reason, and
+  a Retry button. Browser test: a PDF upload is loaded, a broken PDF shows "Failed at parse" and can be retried.
+
+## K3: replace, remove, restore (18 Dec)
+- Documents table: Replace (the upload form switches to "Replace a document"), Remove (asks "Remove ...?" first) and
+  Restore. Browser test: replace gives version 2, remove then restore.
+
+## K6: lessons in Approvals (18 Dec)
+- The approvals card lists lessons ("a fix that did not work") next to fixes that worked.
+
+## K9: where the answer came from (18 Dec)
+- Each Copilot answer shows a small label: proven fix (same fault / similar problem), from the manuals, or from the
+  job records.
+
+## K12: Learning page (18 Dec)
+- New lead page Learning (menu Knowledge > Learning): what was learned, the fast path and its breaker, Copilot
+  answers by tier, and suggestions the lead may act on. Approvals show a note on safety-critical or contradicting
+  lessons.
+
 ## Not done yet
 Phase 1 is complete. Next: Phase 2. See `../PHASE_BUILD_PLAN.md`.

@@ -21,9 +21,15 @@ def list_kb_documents(doc_type: str | None = None, limit: int = Depends(limit_pa
         with rls_transaction(engine, RlsContext.system()) as conn:  # the route is for the lead only
             rows = conn.execute(text(
                 "SELECT doc_id, doc_type, coalesce(title, doc_id) AS title, coalesce(product_id, '') AS product_id, "
-                "coalesce(version, '') AS version, status FROM kb.documents "
+                "coalesce(version, '') AS version, status, coalesce(acl_role, 'engineer') AS acl_role, "
+                "coalesce(required_certs, '') AS required_certs FROM kb.documents "
                 "WHERE CAST(:t AS text) IS NULL OR doc_type = :t ORDER BY doc_id"), {"t": doc_type}).all()
-        return paginate([dict(r._mapping) for r in rows], limit, cursor)
+        documents = []
+        for row in rows:
+            document = dict(row._mapping)
+            document["required_certs"] = [c for c in document["required_certs"].split(";") if c]
+            documents.append(document)
+        return paginate(documents, limit, cursor)
     docs: dict[str, dict] = {}
     for c in load("kb_chunks"):
         docs.setdefault(c["doc_id"], {"doc_id": c["doc_id"], "doc_type": c["doc_type"], "title": c["title"],

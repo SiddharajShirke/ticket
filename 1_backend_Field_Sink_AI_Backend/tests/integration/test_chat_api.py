@@ -66,3 +66,22 @@ def test_blocked_and_empty_messages(chat):
     assert "cannot help" in say("[[block]] please")["messages"][-1]["text"]
     assert client.post(f"{API}/chat/threads/{thread}/messages", headers=head, json={"text": " "}).status_code == 422
     assert count(admin, "svc.tickets") == 0
+
+
+def test_a_typed_fault_code_goes_on_the_ticket_and_asking_for_a_person_tells_the_lead(chat):
+    _, admin, _, _, say = chat
+    with admin.begin() as c:
+        c.execute(text("INSERT INTO svc.fault_codes (fault_id, model_id, code, title, severity) "
+                       "VALUES ('f-e126','m1','E126','Compressor does not start','High')"))
+    reply = say("SN-1 shows E126, it has stopped")["messages"][-1]["text"]
+    while "Please confirm" not in reply:
+        assert "error code" not in reply  # they already told us
+        reply = say("skip")["messages"][-1]["text"]
+    assert "Fault: E126" in reply
+    say("yes")
+    with admin.connect() as c:
+        assert c.execute(text("SELECT fault_id FROM svc.tickets")).scalar_one() == "f-e126"
+    assert "service team" in say("can I talk to a real person please")["messages"][-1]["text"]
+    with admin.connect() as c:
+        assert c.execute(text("SELECT count(*) FROM app.notifications n JOIN app.users u USING (user_id) "
+                              "WHERE u.role = 'lead' AND n.text LIKE 'A customer asked to speak%'")).scalar_one() >= 1

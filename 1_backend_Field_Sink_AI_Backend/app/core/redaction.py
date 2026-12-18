@@ -2,8 +2,9 @@
 import re
 
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
-# ten or more digits, spaces or brackets allowed; dates, serial numbers and ids are shorter or have letters
-_PHONE = re.compile(r"(?<![\w.-])\+?\(?\d(?:[ ()-]?\d){9,14}(?![\w.-])")
+# ten or more digits, spaces or brackets allowed; dates, serial numbers and ids are shorter or have letters.
+# A full stop may end the sentence after the number; only a full stop followed by a digit means it goes on.
+_PHONE = re.compile(r"(?<![\w.-])\+?\(?\d(?:[ ()-]?\d){9,14}(?![\w-]|\.\d)")
 
 
 def redact_contact(text: str) -> str:

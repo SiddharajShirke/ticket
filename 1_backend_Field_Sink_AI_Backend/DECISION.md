@@ -242,6 +242,73 @@ change `assignment.shift_end` in the lead's settings.
 - **Not done:** the evaluation set of 20 tickets and 20 questions written by real engineers (task 667). Please
   provide them; the runner comes in Phase 4.
 
+## K1: one ingestion pipeline (18 Dec, branch feature/knowledge-rag-learning)
+- An uploaded file is now loaded by the ingestion pipeline itself (`fieldserve-ingest add`), so it is cut, tagged
+  and embedded exactly like a document from the corpus folder. The backend's own cutter for uploads is gone.
+- The upload job fails with the pipeline's reason (for example "no text found") instead of saying "done".
+- Uploads accept only manual, SOP and bulletin. New setting `INGESTION_DIR` (optional).
+- Tests: the upload goes through the real pipeline and the Copilot search finds it; a bad file fails its job.
+- Contract change CC-028; decision D-159.
+
+## K2: PDF upload, honest status, Retry, certificates (18 Dec)
+- `GET /kb/ingestion-runs` now says per upload: loaded (passages written and removed), unchanged, or failed with
+  the step (parse, embed, write, start) and the reason. New `POST /kb/ingestion-runs/{id}/retry` for a failed one.
+- Uploads may name certificates (`required_certs`) for a restricted document. Tested: a certified engineer finds the
+  PDF, an uncertified one does not, the lead always does.
+- The job contract allowed only public, engineer and lead; `restricted` was refused when queued. Fixed (CC-029).
+- Decision D-160.
+
+## K3: replace, remove, restore, stale cases (18 Dec)
+- `DELETE /kb/documents/{id}` takes a document out of search (kept, audited); `POST /kb/documents/{id}/restore` puts it
+  back. An upload with `replaces_doc_id` is a new version of a document (same id, next version number).
+- After every load, remove and restore, and after the start-up corpus load, learned cases built on a changed or
+  removed document are marked stale (they leave the fast path and search).
+- Decision D-161, contract change CC-030.
+
+## K4: safe embeddings and the retrieval check (18 Dec)
+- `scripts/retrieval_check.py`: asks the 60 held-out ticket questions and reports the right document in the top 3 and
+  top 8, the right section, and the time. Fake-embedder baseline on the real corpus: 60% / 90% / 33%, about 0.2 s.
+  It refuses to start the built-in database while the app is using it.
+- Decision D-162.
+
+## K5: learning values from configuration (18 Dec)
+- A learned case leaves probation after 2 followed successes (`learning.min_successes_to_activate`) or after
+  `learning.probation_days` (14) with one success and no failure. Demotion uses `learning.demote_failure_rate`.
+- Start-up says whether the learning loop is on. The learning numbers show on the Settings screen under Limits.
+- Decision D-163.
+
+## K6: lessons complete the learning loop (18 Dec)
+- A lesson from a failed fix is checked for safety, then waits in Approvals. Approved lessons become searchable and
+  are shown to engineers as "Known pitfalls" (Copilot job facts, triage evidence). Rejected or unsafe: never shown.
+- Decision D-164, contract change CC-031.
+
+## K7 and K8: a smarter customer chat (18 Dec)
+- Fault codes are recognised from the catalogue; a likely fault is suggested once; the fault goes on the ticket.
+- Only the machines the customer points at are listed (model or site words); one match is picked.
+- Status answers say what the ticket is waiting for. Rules catch hidden instructions, requests for a person (the
+  leads are told), rudeness and off-topic messages. Without a model the rules still raise the ticket.
+- Decisions D-165 and D-166. No contract change.
+
+## K9: one tier workflow in the Copilot (18 Dec)
+- Fix questions get a proven fix first (tier 1 then tier 2, same gate as triage), else the manuals (tier 3).
+- One embedding per question, with retries; a time limit on the model step with a job-facts answer when slow.
+- The tier is stored on each answer (migration 0013) and returned in the API.
+- Decision D-167, contract change CC-032.
+
+## K10: test harness and guardrails (18 Dec)
+- The retrieval check also scores citations, out-of-scope questions and time per tier; report saved in
+  `eval/retrieval_report.json`. Passages with hidden instructions are left out; contact details are masked; a
+  real model's checked answer also runs under a safety procedure. Decision D-168.
+
+## K11: reranking (18 Dec)
+- New adapter slot `reranker` (fake, rules, azure). The rules reranker raised the right document in the top 3 from
+  60% to 85% on the real corpus, so it is on by default. Decision D-169.
+
+## K12: circuit breaker, suggestions, Learning page (18 Dec)
+- The fast path switches itself off when too many proven fixes fail; only a person switches it back on.
+- Poisoned, safety-critical and contradicting lessons are handled; only a person approves.
+- `GET /learning/overview` for the lead's Learning page. Decision D-170, contract change CC-033.
+
 ## Not done yet
 See `../PHASE_BUILD_PLAN.md`. Phase 1 is complete. Next: Phase 2.
 

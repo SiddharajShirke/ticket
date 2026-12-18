@@ -26,7 +26,7 @@ def test_seen_before_is_for_staff_on_that_ticket(world):  # noqa: F811
                        "WHERE ticket_id = :t AND fault_id IS NULL"), {"t": ticket})
     found = client.get(f"{API}/tickets/{ticket}/seen-before", headers=eng)
     assert found.status_code == 200, found.text
-    assert set(found.json()) == {"times", "past_repairs", "worked", "failed", "already_tried"}
+    assert set(found.json()) == {"times", "past_repairs", "worked", "failed", "already_tried", "pitfalls"}
     customer = auth(login(client, **CUSTOMER))
     assert client.get(f"{API}/tickets/{ticket}/seen-before", headers=customer).status_code == 403
 

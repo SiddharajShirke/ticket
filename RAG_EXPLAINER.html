@@ -3,7 +3,6 @@
 <head>
 <meta charset="utf-8">
 <title>How FieldServe RAG works</title>
-<meta name="claude:search" content="An engineering explainer of how a field-service assistant finds and cites knowledge: document ingestion, chunking and embedding into PostgreSQL with pgvector, hybrid search, the engineer Copilot answer flow with guardrails, and the self-learning loop. Contains diagrams, a small rank-fusion calculator, an answer-checker demo, the finished target design and a register of decisions with reasons.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -125,7 +124,7 @@ footer{padding:20px 0;color:var(--muted);font-size:13px;border-top:1px solid var
 </nav>
 <main>
 <header class="top">
-  <div class="eyebrow">FieldServe AI &middot; 18 December 2026 &middot; read from the code, not from the plans</div>
+  <div class="eyebrow">FieldServe AI &middot; 18 December 2026, evening: K1 to K12 built and tested with the stand-in AI &middot; read from the code, not from the plans</div>
   <h1>How documents become answers, and how the system learns</h1>
   <p class="lede">One PostgreSQL database holds the knowledge. A pipeline fills it, the engineer Copilot reads it and quotes it, and a learning loop adds proven repairs to it. This page follows one piece of text through all three, then shows the finished design and why each choice was made.</p>
   <p><span class="tag t-built">Built</span> works and is tested on a laptop &nbsp; <span class="tag t-gap">Gap</span> exists but is wrong or unused &nbsp; <span class="tag t-plan">Planned</span> approved, not built &nbsp; <span class="tag t-warn">Not run on Azure</span></p>
@@ -342,7 +341,7 @@ AND product filter  AND  document-type filter</pre>
 </section>
 
 <section id="tiers">
-<h2>6. Tiers 1, 2 and 3 <span class="tag t-built">Built</span> <span class="tag t-gap">not one flow in the Copilot yet</span></h2>
+<h2>6. Tiers 1, 2 and 3 <span class="tag t-built">Built</span> <span class="tag t-built">one flow in the Copilot (K9)</span></h2>
 <div class="table"><table>
 <tr><th>Tier</th><th>What it searches</th><th>How</th><th>Cost</th></tr>
 <tr><td><b>1</b> (<code>fast1</code>)</td><td>Proven earlier cases</td><td>Exact model and fault code in SQL, no model call. Ranked by: seen on this machine before, symptom word overlap, confidence, how often seen. A case whose symptoms clearly differ is left out.</td><td>Milliseconds</td></tr>
@@ -350,7 +349,7 @@ AND product filter  AND  document-type filter</pre>
 <tr><td><b>3</b> (<code>hybrid</code>)</td><td>Manuals, SOPs, bulletins, lessons</td><td>The full search of chapter 4, then the cited answer of chapter 5.</td><td>Search + 2 to 4 model calls</td></tr>
 </table></div>
 <p><b>The gate (tiers 1 and 2):</b> the case is <code>active</code>, not stale, not under caution, and has no more failures than successes. Off unless <code>flags.fastpath_enabled</code> is true. Every try is logged with its tier and time; a background <b>shadow run</b> compares the fast answer with the full search and stores whether they agree, so the disagreement rate can be watched.</p>
-<div class="note warn"><b>Gap.</b> Today tiers 1 and 2 run when a ticket is triaged (they set the ticket's recommendation) and in the shadow run. The Copilot answer itself reads case advice from the job facts and then goes straight to tier 3. Planned C-1 makes it one path: tier 1, then 2, then 3, with the tier stored on every message.</div>
+<div class="note"><b>Built (K9).</b> When the engineer asks how to fix it, the Copilot tries tier 1, then tier 2, then tier 3, with the same gate as triage. The question is embedded once and shared; a failed embedding is retried with growing waits; the model step has a time limit and a slow model gives the job facts instead. The tier is stored on every answer (<code>tier1</code>, <code>tier2</code>, <code>tier3</code>, <code>facts_only</code>, <code>no_answer</code>) and shown as a small label under it. A circuit breaker (K12) switches the fast path off when too many proven fixes fail; only the lead switches it back on.</div>
 <p class="why"><b>Why tiers:</b> a repair that has worked several times on the same fault is better evidence than a manual paragraph, and far cheaper to fetch. Manuals stay the fallback and the source for anything new.</p>
 </section>
 
@@ -383,7 +382,7 @@ AND product filter  AND  document-type filter</pre>
 </section>
 
 <section id="learn">
-<h2>8. The self-learning loop <span class="tag t-built">Built</span> <span class="tag t-gap">three breaks</span></h2>
+<h2>8. The self-learning loop <span class="tag t-built">Built</span> <span class="tag t-built">breaks fixed (K3, K5, K6, K12)</span></h2>
 <figure>
 <svg viewBox="0 0 980 370" role="img" aria-label="State machine of a learned case: candidate, probation, active, demoted, quarantined">
 <defs><marker id="arr3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
@@ -416,31 +415,31 @@ AND product filter  AND  document-type filter</pre>
 <li><b>Repeat fault:</b> the same fault on the same machine within a configured number of days counts against the earlier fix, once.</li>
 <li><b>Failed fix:</b> the <code>reflect_failure</code> job builds a lesson only from what the engineer wrote. A model may reword it, but the reply is rejected if it adds words, numbers or a negation that were not in the engineer's text.</li>
 </ul>
-<h3>The three breaks</h3>
+<h3>The three breaks, and how they were fixed (18 Dec)</h3>
 <div class="table"><table>
-<tr><th>#</th><th>Finding in the code</th><th>Effect</th></tr>
-<tr><td>F1</td><td>Lessons are written as <code>candidate</code> and nothing promotes, publishes or reads them.</td><td>Failures change a counter but never teach the Copilot.</td></tr>
-<tr><td>F2</td><td><code>mark_stale</code>, which flags cases whose source document changed or was removed, is called only by tests.</td><td>A case built on a replaced manual stays "proven".</td></tr>
-<tr><td>F3</td><td><code>flags.learning_enabled</code> is false by default; only the local start-up script turns it on.</td><td>On a fresh server the loop silently does nothing.</td></tr>
+<tr><th>#</th><th>Finding in the code</th><th>Fixed by</th></tr>
+<tr><td>F1</td><td>Lessons were written as <code>candidate</code> and nothing promoted, published or read them.</td><td>K6: a lesson passes our own rules and the safety guard, waits in Approvals, and once approved is published as a <code>lesson</code> passage and shown as a "known pitfall" in the Copilot and the triage evidence. K12: poisoned lessons are quarantined; safety-critical or contradicting ones carry a note for the lead.</td></tr>
+<tr><td>F2</td><td><code>mark_stale</code> was called only by tests.</td><td>K3: replacing or removing a document, and every ingestion run, marks the cases built on it stale; they leave tiers 1 and 2.</td></tr>
+<tr><td>F3</td><td><code>flags.learning_enabled</code> is false by default.</td><td>Still off by default on purpose; the Azure guide now says to switch it on in Settings.</td></tr>
 </table></div>
-<p>Also: <code>learning.probation_days</code> and <code>learning.demote_failure_rate</code> exist as settings but no code reads them; a case becomes active after a single followed success; there is no nightly re-check and no circuit breaker.</p>
+<p>Also fixed: a case becomes active only after <code>learning.min_successes_to_activate</code> followed successes (default 2) or <code>learning.probation_days</code> (K5); demotion reads the configured failure rate; the circuit breaker watches proven fixes (K12). No model can approve, publish or change a setting: a test scans every function that asks a model.</p>
 </section>
 
 <section id="customer">
 <h2>9. Customer chatbot <span class="tag t-built">Built</span></h2>
 <p>Safety guard in and out. Plain rules classify the message (greeting, yes, no, status, report). FAQ answers come first when no ticket is open. Severity is set from keywords, and a model may raise a level but never lower it. The assistant collects asset and problem, links an existing ticket or creates one exactly once (idempotency key per thread and asset), adds a safety note when severity is critical, and asks for a photo. Customers read no manuals (D-089): the chatbot is a ticket intake, not a knowledge search.</p>
-<p>Planned H-1 to H-6 add questions driven by the fault catalogue, fault suggestions the customer confirms, machine identification by serial or site, richer status answers, hidden-instruction and abuse guardrails, and a rules-only fallback.</p>
+<p><b>Built (K7, K8):</b> a fault code the customer types is recognised from the catalogue of their own machines and the code question is skipped; otherwise a likely fault is suggested once and a yes puts it on the ticket; only the machines their words point at (model or site) are listed, and one match is picked; status answers say what each ticket waits for; hidden instructions change nothing, a request for a person alerts the leads, rudeness gets a calm answer, off-topic is turned back; without a model the rules still raise the ticket.</p>
 </section>
 
 <section id="status">
 <h2>10. Built, missing, planned</h2>
 <div class="table"><table>
 <tr><th>Part</th><th>Built and tested locally</th><th>Missing or wrong</th><th>Planned steps</th></tr>
-<tr><td>Ingestion</td><td>Steps 1 to 8, skip unchanged, run records, 137 tests</td><td>Two loaders; no PDF upload from the screen; thin status; no replace or remove; no per-document certificates; no check after a load; Azure embeddings never run</td><td>I-1 to I-9</td></tr>
-<tr><td>Search</td><td>Hybrid, RRF, access in SQL and RLS</td><td>No reranking</td><td>C-7</td></tr>
-<tr><td>Copilot</td><td>Guards, facts, cited path, verifier, leak check</td><td>Tiers not one flow; searches twice; no time budget; no embedder retry; never on a real model</td><td>C-1 to C-6</td></tr>
-<tr><td>Customer chatbot</td><td>Rules, FAQ, ticket creation, safety note</td><td>Questions not driven by the fault; no fault suggestion</td><td>H-1 to H-6</td></tr>
-<tr><td>Learning</td><td>Case, duplicate check, gates, lead approval, scoring, demotion, repeat fault</td><td>F1 lessons dead end; F2 staleness never run; F3 flag off by default; unread settings; no breaker</td><td>S-1 to S-8</td></tr>
+<tr><td>Ingestion</td><td>One pipeline for folder and upload; PDF upload; status per document with Retry; replace, remove, restore; certificates; same-embedder check; <code>verify</code>; 165 tests (K1 to K4)</td><td>Azure embeddings never run</td><td>I-8 (Azure run)</td></tr>
+<tr><td>Search</td><td>Hybrid, RRF, access in SQL and RLS; rules reranker on (K11): right document in the top 3 60% &rarr; 85% on the real corpus</td><td>Model reranker never run on a real model</td><td>-</td></tr>
+<tr><td>Copilot</td><td>Tier flow, one embedding, time limit, retries, guardrail tests, harness (K9, K10)</td><td>Never on a real model</td><td>Azure phase</td></tr>
+<tr><td>Customer chatbot</td><td>Fault codes, fault suggestion, machine by model and site, status answers, guardrails, rules fallback (K7, K8)</td><td>-</td><td>-</td></tr>
+<tr><td>Learning</td><td>Lessons as pitfalls, staleness, probation by evidence, circuit breaker, suggestions, Learning page (K3, K5, K6, K12)</td><td>A model tidying case summaries (part of S-6) not built</td><td>-</td></tr>
 </table></div>
 </section>
 

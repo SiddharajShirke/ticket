@@ -195,7 +195,7 @@ test('customer reviews the work and closes the ticket', async ({ page, browser }
 test('every lead screen opens without errors', async ({ page }) => {
   const problems = watch(page);
   await signIn(page, LEAD, password);
-  for (const path of ['/lead', '/lead/analytics', '/lead/board', '/lead/approvals', '/lead/escalations', '/lead/knowledge', '/lead/team', '/lead/contacts', '/lead/settings', `/lead/tickets/${ticketId}`]) {
+  for (const path of ['/lead', '/lead/analytics', '/lead/board', '/lead/approvals', '/lead/escalations', '/lead/knowledge', '/lead/learning', '/lead/team', '/lead/contacts', '/lead/settings', `/lead/tickets/${ticketId}`]) {
     await go(page, path);
     await page.waitForLoadState('networkidle').catch(() => {});
     await page.waitForTimeout(700);
@@ -203,6 +203,18 @@ test('every lead screen opens without errors', async ({ page }) => {
     await expect(page.getByText(/Could not load|Something went wrong|No access/i), path).toHaveCount(0);
   }
   await expect(page.getByText('What the customer told us')).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
+test('the Learning page counts the Copilot answers and shows the fast path', async ({ page }) => {
+  const problems = watch(page);
+  await signIn(page, LEAD, password);
+  await go(page, '/lead/learning');
+  await expect(page.getByRole('heading', { name: 'Learning' })).toBeVisible();
+  await expect(page.getByText(/The fast path is (on|off)/)).toBeVisible();
+  await expect(page.getByText(/Job records only|Manuals|Proven fix/).first()).toBeVisible();  // the engineer asked Copilot
+  await expect(page.getByText(/Duplicate threshold/)).toBeVisible();
+  await shot(page, 'lead-learning');
   expect(problems).toEqual([]);
 });
 
@@ -228,6 +240,88 @@ test('a document the lead uploads is processed and listed', async ({ page }) => 
   await page.getByRole('button', { name: 'Upload', exact: true }).click();
   await expect(page.getByRole('cell', { name: /Detector board field note/ })).toBeVisible({ timeout: 45_000 });
   await shot(page, '9-knowledge');
+  expect(problems).toEqual([]);
+});
+
+/** A one-page PDF with a few lines of text, written by hand. */
+function tinyPdf(lines: string[]): Buffer {
+  const ops = lines.map((line, i) => `BT /F1 ${i === 0 ? 14 : 10} Tf 1 0 0 1 60 ${i === 0 ? 782 : 752 - i * 16} Tm (${line}) Tj ET`).join('\n');
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+    `<< /Length ${ops.length} >>\nstream\n${ops}\nendstream`,
+  ];
+  let out = '%PDF-1.4\n';
+  const offsets: number[] = [];
+  objects.forEach((body, i) => {
+    offsets.push(out.length);
+    out += `${i + 1} 0 obj\n${body}\nendobj\n`;
+  });
+  const table = out.length;
+  out += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n` + offsets.map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('');
+  out += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${table}\n%%EOF\n`;
+  return Buffer.from(out, 'latin1');
+}
+
+test('the lead uploads a PDF for certified engineers, and a broken PDF shows why it failed', async ({ page }) => {
+  const problems = watch(page);
+  await signIn(page, LEAD, password);
+  await go(page, '/lead/knowledge');
+  const uploads = page.getByRole('list', { name: 'Uploads' });
+
+  await page.getByLabel('Title').fill('High voltage bulletin');
+  await page.getByLabel('Product model id').fill('field-note');
+  await page.getByLabel('Who may read it').selectOption('restricted');
+  await page.getByLabel('Certificates needed (optional)').fill('C-HV');
+  await page.getByLabel('File').setInputFiles({ name: 'hv.pdf', mimeType: 'application/pdf', buffer: tinyPdf(['High voltage service', 'Discharge the capacitor bank before opening the tank.']) });
+  await page.getByRole('button', { name: 'Upload', exact: true }).click();
+  const good = uploads.getByRole('listitem').filter({ hasText: 'High voltage bulletin' });
+  await expect(async () => {
+    await page.getByRole('button', { name: 'Refresh' }).last().click();
+    await expect(good.getByText('Loaded')).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 60_000 });
+  await expect(good.getByText(/passages written/)).toBeVisible();
+
+  await page.getByLabel('Title').fill('Broken manual');
+  await page.getByLabel('Product model id').fill('field-note');
+  await page.getByLabel('File').setInputFiles({ name: 'broken.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\nnot really a pdf\n%%EOF\n') });
+  await page.getByRole('button', { name: 'Upload', exact: true }).click();
+  const bad = uploads.getByRole('listitem').filter({ hasText: 'Broken manual' });
+  await expect(async () => {
+    await page.getByRole('button', { name: 'Refresh' }).last().click();
+    await expect(bad.getByText('Failed', { exact: true })).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 60_000 });
+  await expect(bad.getByText(/Failed at/)).toContainText('parse');
+  await bad.getByRole('button', { name: 'Retry' }).click();
+  await expect(uploads.getByRole('listitem').filter({ hasText: 'Broken manual' }).first()).toBeVisible();
+  await shot(page, '9b-uploads');
+  expect(problems).toEqual([]);
+});
+
+test('the lead replaces, removes and restores a document', async ({ page }) => {
+  const problems = watch(page);
+  await signIn(page, LEAD, password);
+  await go(page, '/lead/knowledge');
+  await page.getByPlaceholder('Search documents').fill('Detector board field note');
+  const row = page.getByRole('row').filter({ hasText: 'Detector board field note' });
+
+  await row.getByRole('button', { name: 'Replace' }).click();
+  await expect(page.getByText('Replacing Detector board field note')).toBeVisible();
+  await page.getByLabel('File').setInputFiles({ name: 'note.md', mimeType: 'text/markdown', buffer: Buffer.from('# Detector board\nCheck the ribbon cable latch, then reseat the cable.') });
+  await page.getByRole('button', { name: 'Upload new version' }).click();
+  await expect(async () => {
+    await page.getByRole('button', { name: 'Refresh' }).first().click();
+    await expect(row.getByRole('cell', { name: 'Version 2', exact: true })).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 60_000 });
+
+  await row.getByRole('button', { name: 'Remove' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Remove' }).click();
+  await expect(row.getByRole('button', { name: 'Restore' })).toBeVisible();
+  await row.getByRole('button', { name: 'Restore' }).click();
+  await expect(row.getByRole('button', { name: 'Remove' })).toBeVisible();
+  await shot(page, '9c-replace-remove');
   expect(problems).toEqual([]);
 });
 

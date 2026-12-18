@@ -1,73 +1,90 @@
-"""Turns one uploaded text document into searchable passages (job ingest_run). Uses the `ingest` database login,
-the only one that may write kb. PDF needs the ingestion pipeline repository; here it is refused with a clear reason."""
+"""Loading knowledge into kb.* (job ingest_run, and fault records at start-up).
+
+An uploaded file is loaded by the ingestion pipeline itself (the repository next to this one), with its
+`fieldserve-ingest add` command. So a document is cut, tagged and embedded the same way whether it came from the
+corpus folder or from the upload page. This module only fetches the file from storage and runs that command.
+
+Fault records come from our own database tables, not from files, so they keep their own small writer here.
+"""
 import hashlib
-import html
+import os
 import re
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
 
 from sqlalchemy import create_engine, text
 
+from app.core.settings import get_settings
 from app.providers.vectorstore.interface import VectorDoc
 from app.providers.vectorstore.pgvector import PgVectorStore
 
-MAX_CHARS, OVERLAP = 1200, 200
+BACKEND_ROOT = Path(__file__).resolve().parents[3]
+TIMEOUT_SECONDS = 900  # a big manual with a real embedding model takes a few minutes
 
 
-def sections(body: str) -> list[tuple[str, str]]:
-    """(section reference, text). Split at headings; a long section is cut at sentence ends and overlapped, and every
-    piece keeps its heading so it can be understood alone."""
-    out: list[tuple[str, str]] = []
-    parts = re.split(r"(?m)^(#{1,6}\s+.+)$", body)
-    blocks = [("", parts[0]), *zip(parts[1::2], parts[2::2], strict=True)]
-    for number, (heading, content) in enumerate(blocks):
-        title = heading.lstrip("# ").strip()
-        content = content.strip()
-        piece = 0
-        while content:
-            cut = len(content)
-            if cut > MAX_CHARS:
-                cut = max(content.rfind(". ", 0, MAX_CHARS), content.rfind("\n", 0, MAX_CHARS)) + 1
-                cut = cut if cut > MAX_CHARS // 2 else MAX_CHARS
-            ref = title or f"part-{number + 1}"
-            out.append((ref if piece == 0 else f"{ref} ({piece + 1})", f"{title}\n{content[:cut]}".strip()))
-            content = content[max(cut - OVERLAP, 1):].strip() if cut < len(content) else ""
-            piece += 1
-    return out
+class IngestError(Exception):
+    """The upload could not be loaded. The message is safe to show to the lead."""
 
 
-def plain_text(file_name: str, data: bytes) -> str:
-    if file_name.lower().endswith(".pdf"):
-        raise ValueError("PDF files are loaded by the ingestion pipeline, not by this upload. Use .md, .txt or .html")
-    body = data.decode("utf-8")
-    if file_name.lower().endswith(".html"):
-        body = re.sub(r"(?is)<(script|style).*?</\1>", " ", body)
-        body = html.unescape(re.sub(r"<[^>]+>", " ", re.sub(r"(?i)<h[1-6][^>]*>", "\n## ", body)))
-    return body
+def ingestion_folder() -> Path | None:
+    """The ingestion repository: the INGESTION_DIR setting, or a folder next to the backend that holds it."""
+    configured = get_settings().ingestion_dir
+    candidates = [Path(configured)] if configured else sorted(p for p in BACKEND_ROOT.parent.iterdir() if p.is_dir())
+    for folder in candidates:
+        if (folder / "ingest" / "pipeline.py").is_file():
+            return folder
+    return None
 
 
-def ingest(ingest_url: str, blob, embedder, job: dict) -> int:
-    """Returns the number of passages written. Running it again for the same file changes nothing."""
-    pieces = sections(plain_text(job["file_name"], blob.get(job["blob_path"])))
-    if not pieces:
-        raise ValueError("The document has no text")
-    vectors = embedder.embed([body for _, body in pieces])  # before any write
-    engine = create_engine(ingest_url)
-    try:
-        with engine.begin() as conn:
-            conn.execute(text(
-                "INSERT INTO kb.documents (doc_id, doc_type, title, product_id, version, content_hash, blob_path, "
-                "acl_role, status) VALUES (:d, :ty, :ti, :p, :v, :h, :b, :a, 'active') ON CONFLICT (doc_id) "
-                "DO UPDATE SET title = EXCLUDED.title, acl_role = EXCLUDED.acl_role, status = 'active'"),
-                {"d": job["doc_id"], "ty": job["doc_type"], "ti": job["title"], "p": job["product_id"],
-                 "v": job["version"], "h": job["content_hash"], "b": job["blob_path"], "a": job["acl_role"]})
-        PgVectorStore(engine).upsert([
-            VectorDoc(f"{job['doc_id']}:{i}", vector, {
-                "text": body, "doc_id": job["doc_id"], "section_ref": ref,
-                "content_hash": hashlib.sha256(body.encode()).hexdigest(), "acl_role": job["acl_role"],
-                "product_id": job["product_id"]})
-            for i, ((ref, body), vector) in enumerate(zip(pieces, vectors, strict=True))])
-    finally:
-        engine.dispose()
-    return len(pieces)
+def plain_url(url: str) -> str:
+    """The ingestion tool uses psycopg directly, which does not understand 'postgresql+psycopg://'."""
+    return re.sub(r"^postgresql\+\w+://", "postgresql://", url)
+
+
+def add_command(uv: str, file_path: Path, job: dict) -> list[str]:
+    return [uv, "run", "--frozen", "--no-dev", "fieldserve-ingest", "add", str(file_path),
+            "--id", job["doc_id"], "--type", job["doc_type"], "--title", job["title"],
+            "--product", job["product_id"], "--access", job.get("acl_role") or "engineer",
+            "--doc-version", str(job.get("version") or "1"),
+            "--certs", ";".join(job.get("required_certs") or [])]
+
+
+def last_error(output: str) -> str:
+    """The last 'error:' line the tool printed (it never prints document text in errors)."""
+    lines = [line.strip() for line in output.splitlines() if line.strip()]
+    errors = [line for line in lines if line.startswith("error:")]
+    picked = errors[-1] if errors else (lines[-1] if lines else "no output")
+    return picked.removeprefix("error:").strip()[:300]
+
+
+def ingest(ingest_url: str, blob, embedder_name: str, job: dict, run=subprocess.run) -> int:
+    """Load one uploaded file. Returns how many passages were written (0 when the file did not change)."""
+    folder = ingestion_folder()
+    uv = shutil.which("uv")
+    if folder is None:
+        raise IngestError("The ingestion repository was not found next to the backend (or set INGESTION_DIR)")
+    if uv is None:
+        raise IngestError("The program 'uv' is needed to run the ingestion pipeline and was not found")
+
+    data = blob.get(job["blob_path"])
+    env = {k: v for k, v in os.environ.items() if k != "VIRTUAL_ENV"}
+    env["DATABASE_URL_INGEST"] = plain_url(ingest_url)
+    env["EMBEDDER"] = "fake" if embedder_name == "fake" else "azure"
+    # the pipeline keeps its own environment, outside the project folders (same one the start-up uses)
+    env["UV_PROJECT_ENVIRONMENT"] = str(Path.home() / ".fieldserve" / "ingestion-venv")
+
+    with tempfile.TemporaryDirectory() as tmp:
+        file_path = Path(tmp) / job["file_name"]
+        file_path.write_bytes(data)
+        done = run(add_command(uv, file_path, job), cwd=folder, env=env, capture_output=True, text=True,
+                   timeout=TIMEOUT_SECONDS, check=False)
+
+    if done.returncode != 0:
+        raise IngestError(f"Loading failed: {last_error((done.stderr or '') + (done.stdout or ''))}")
+    written = re.search(r"chunks written (\d+)", done.stdout or "")
+    return int(written.group(1)) if written else 0
 
 
 def load_fault_records(admin_engine, ingest_url: str, embedder) -> int:

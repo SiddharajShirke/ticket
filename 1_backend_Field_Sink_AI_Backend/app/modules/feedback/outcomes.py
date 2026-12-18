@@ -12,7 +12,7 @@ from app.core.deps import get_config_service
 from app.core.ids import sortable_id
 from app.db.rls import RlsContext, rls_transaction
 from app.modules.feedback.service import score_outcome
-from app.modules.learning.service import set_status
+from app.modules.learning.service import promote_due
 from app.modules.retrieval.cases import case_advice
 from app.modules.retrieval.fastpath import service as fastpath
 from app.modules.retrieval.service import search, similar_cases
@@ -61,7 +61,8 @@ def recommend(engine: Engine, ticket_id: str, fault_id: str, said: str, embedder
                           "(:e, :t, 'triage.evidence', CAST(:p AS jsonb), now())"),
                      {"e": sortable_id("ev"), "t": ticket_id,
                       "p": json.dumps({"past_repairs": [c["case_id"] for c in cases],
-                                       "passages": [p.chunk_id for p in passages], "suggested_fix": fix})})
+                                       "passages": [p.chunk_id for p in passages], "suggested_fix": fix,
+                                       "known_pitfalls": [p["text"] for p in advice["pitfalls"]]})})
     return rec_id if fix else None
 
 
@@ -86,11 +87,25 @@ def record(engine: Engine, ticket_id: str, worked: bool, actual_fix: str | None 
         conn.execute(text("INSERT INTO app.recommendation_outcomes (outcome_id, rec_id, followed, worked, actual_fix) "
                           "VALUES (:o, :r, :f, :w, :a)"),
                      {"o": outcome_id, "r": rec.rec_id, "f": followed, "w": worked, "a": actual_fix or did or None})
+    config = get_config_service()
     score = score_outcome(engine, outcome_id, attributed=followed,
-                          demote_after=get_config_service().get("learning.demote_after_failures") or 3)
-    if score and worked:
-        set_status(engine, score.case_id, "active")  # followed and it worked: no longer on probation
+                          demote_after=config.get("learning.demote_after_failures") or 3,
+                          demote_rate=config.get("learning.demote_failure_rate") or 0.5)
+    if score and worked:  # followed and it worked: maybe enough evidence now to end probation
+        promote_due(engine, **learning_rules())
+    if followed and not worked:  # a failed proven fix: maybe the fast path should stop for now (K12)
+        from app.modules.retrieval.fastpath import breaker
+
+        breaker.check(engine, config)
     return outcome_id
+
+
+def learning_rules() -> dict:
+    """When probation ends, from the configuration (the lead can change them on the settings screen)."""
+    config = get_config_service()
+    days = config.get("learning.probation_days")
+    return {"min_successes": config.get("learning.min_successes_to_activate") or 2,
+            "probation_days": 14 if days is None else days}
 
 
 _REPEAT = text(
