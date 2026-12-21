@@ -991,6 +991,7 @@ components:
         name: {type: string}
         email: {type: string, nullable: true}
         phone: {type: string, nullable: true}
+        engineer_id: {type: string, nullable: true}
         permissions: {type: array, items: {type: string}}
     UserWrite:
       type: object

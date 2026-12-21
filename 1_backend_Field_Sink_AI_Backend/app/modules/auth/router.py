@@ -60,7 +60,7 @@ def logout(response: Response, refresh: str | None = Cookie(None, alias=REFRESH_
 
 @router.get("/me", operation_id="getMe")
 def get_me(claims: Claims = Depends(ME_ROLES)):
-    return service.me_view(service.user_from_claims(claims))
+    return service.session_view(service.user_from_claims(claims))
 
 
 @dev_router.post("/auth/dev-login", operation_id="devLogin")

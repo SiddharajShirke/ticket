@@ -12,10 +12,8 @@ export function useCan(operationId: string): boolean {
 }
 
 /**
- * Former Admin functions live under Service Lead (project decision: exactly three roles).
- * C1 still gives these operations x-roles [admin] only. Until the coordinated contract change CC-002 adds `lead`,
- * the real API refuses them for a lead, so this gate shows an explicit, honest unavailable state instead of a
- * screen that would fail on every call. Mock mode simulates CC-002 by default and says so.
+ * Former Admin functions live under Service Lead (exactly three roles). The API contract says which role may call
+ * each operation and /me reports it, so this only shows a message when a role really has no access.
  */
 export function PermissionGate({ operations, feature, children }: { operations: string[]; feature: string; children: ReactNode }) {
   const { permissions } = useSession();
@@ -26,19 +24,8 @@ export function PermissionGate({ operations, feature, children }: { operations: 
       <Card>
         <Empty
           icon="lock"
-          title={`${feature} is not enabled for your account yet`}
-          message={
-            <>
-              This screen is part of the Service Lead workspace, but the API has not granted these actions to the lead role yet (
-              {missing.map((m, i) => (
-                <span key={m}>
-                  {i ? ', ' : ''}
-                  <code>{m}</code>
-                </span>
-              ))}
-              ). It becomes available as soon as contract change CC-002 adds the lead role to these operations. Nothing is changed or shown until then.
-            </>
-          }
+          title={`${feature} is not available to your account`}
+          message="Your role does not have access to this screen. Ask a Service Lead if you need it."
         />
       </Card>
     );

@@ -9,6 +9,7 @@ from sqlalchemy import Engine, text
 from app.core.deps import get_config_service
 from app.db.rls import RlsContext, rls_transaction
 from app.modules.retrieval.cases import case_advice
+from app.modules.retrieval.service import search
 
 
 def job_facts(engine: Engine, wo_id: str | None, engineer_id: str, question: str = "") -> dict:
@@ -71,6 +72,15 @@ def visit_extras(engine: Engine, job: dict, engineer_id: str, part_ids: list[str
             {"e": engineer_id, "p": part_ids}).all()
     tools = (get_config_service().get("visit_pack.tools") or {}).get(family, [])
     return list(tools), {r.part_id: r.city for r in rows}
+
+
+def manual_citations(engine: Engine, ctx: RlsContext, job: dict, embedder) -> list[dict]:
+    """No fault is known for the ticket: the manual sections of this machine that best fit what the customer wrote,
+    so the engineer still gets something to start from."""
+    said = " ".join(filter(None, [job.get("summary"), job.get("description")]))
+    hits = search(engine, ctx, said, embedder, product_id=job.get("model_id"), top_k=4)
+    return [{"chunk_id": c.chunk_id, "doc_id": c.doc_id, "section_ref": c.section_ref or "", "doc_type": c.doc_type,
+             "title": c.title or "", "quote": c.text[:600]} for c in hits]
 
 
 def citations(facts: dict) -> list[dict]:
