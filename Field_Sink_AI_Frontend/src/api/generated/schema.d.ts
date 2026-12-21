@@ -1382,6 +1382,7 @@ export interface components {
             name: string;
             email?: string | null;
             phone?: string | null;
+            engineer_id?: string | null;
             permissions?: string[];
         };
         UserWrite: {

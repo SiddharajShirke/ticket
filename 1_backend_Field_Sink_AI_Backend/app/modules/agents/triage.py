@@ -26,12 +26,28 @@ from app.providers import registry as providers
 log = logging.getLogger(__name__)
 
 
+def hand_to_lead(engine: Engine, ticket_id: str, reason: str, notify: tk.Notify | None = None) -> bool:
+    """A triage that broke must not leave the ticket unseen: the lead gets it with the reason. False when it could not."""
+    try:
+        status = tk.get_ticket(engine, RlsContext.system(), ticket_id)["status"]
+        if status == "new":
+            tk.triage(engine, ticket_id)
+        if status in ("new", "triaged"):
+            tk.send_to_lead(engine, ticket_id, reason, notify)
+            return True
+    except Exception:
+        log.exception("could not hand ticket %s to the lead", ticket_id)
+    return False
+
+
 def run(engine: Engine, config: ConfigService, ticket_id: str, notify: tk.Notify | None = None) -> str:
     """Returns what happened: skipped, offered, awaiting_approval or needs_review."""
     context = tk.triage_context(engine, ticket_id)
     ticket = context["ticket"]
     if ticket["status"] not in ("new", "triaged") or context["has_work_order"]:
         return "skipped"
+    tk.tell_customer(engine, notify, ticket_id, "ticket_created",
+                     f"We received your report (ticket {ticket_id}). We are finding the right engineer.")
     answers = [line.split(": ", 1)[-1] for line in (ticket.get("description") or "").splitlines()]  # not the labels
     said = "\n".join([ticket["summary"], *answers, *context["photo_words"]])  # codes read from photos count too
     if not providers.get_adapter("guard").check(said, direction="input").allowed:
@@ -46,18 +62,20 @@ def run(engine: Engine, config: ConfigService, ticket_id: str, notify: tk.Notify
         return "needs_review"
     passages = search(engine, RlsContext.system(), said, providers.get_adapter("embedder"),
                       product_id=context["model_id"], top_k=8)
-    state = run_graph(registry.get_graph("triage"), "triage", {
+    triage_model = config.get("agents.triage_model") or None
+    state = run_graph(registry.get_graph("triage", model=triage_model), "triage", {
         "passages": [{"chunk_id": c.chunk_id, "text": c.text} for c in passages],
         "ticket_id": ticket_id, "summary": said, "priority": ticket.get("priority") or "medium",
         "faults": context["faults"],
         "labour_rate": context["labour_rate"] or config.get("estimate.labour_rate_per_hour"),
-        "max_retries": config.get("estimate.max_retries")}, tracer=PostgresAgentTracer(engine), config_service=config)
+        "max_retries": config.get("estimate.max_retries"),
+        "max_rounds": config.get("estimate.max_tool_rounds")}, tracer=PostgresAgentTracer(engine), config_service=config)
     action = state["action"]
     urgency = service_level.pressure(engine, ticket_id, action.get("est_cost"), config.get("approval.cost_threshold"))
     action["priority"] = highest(action["priority"], urgency)
     if ticket["status"] == "new":
         tk.triage(engine, ticket_id, action["fault_id"], action["priority"])
-    if action.get("fault_id"):
+    if action.get("fault_id") and not action.get("guessed"):  # a guess is not a diagnosis: no repeat alarm, no advice
         if earlier := outcomes.repeat_of(engine, ticket_id, action["fault_id"]):
             tk.tell_role(engine, notify, "lead", "escalation",
                          f"Ticket {ticket_id} repeats the fault of {earlier}: the earlier fix did not hold.")

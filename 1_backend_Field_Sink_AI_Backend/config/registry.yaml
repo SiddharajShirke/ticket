@@ -46,7 +46,7 @@ keys:
   assignment.max_offers:
     {type: integer, min: 1, max: 20, default: 3, owner: M2, note: "Engineers asked before the job goes to the lead."}
   assignment.rank_order:
-    {type: array, default: ["day", "open_jobs", "distance_km"], owner: M2, note: "What decides between qualified engineers, first to last."}
+    {type: array, default: ["day", "experience", "open_jobs", "distance_km"], owner: M2, note: "What decides between qualified engineers, first to last: day (earliest free), experience (closed jobs of the same fault), open_jobs (fewest), distance_km (nearest)."}
 
   # ---- review ----
   review.deadline_hours:
@@ -57,6 +57,10 @@ keys:
     {type: number, unit: currency, min: 0, max: null, default: null, owner: M2, todo: TODO-M1, note: "Price of one repair hour. Without it Triage sends the ticket to the lead."}
   estimate.max_retries:
     {type: integer, min: 0, max: null, default: 2, owner: M3, note: "Maximum estimate retries from decision D-048."}
+  estimate.max_tool_rounds:
+    {type: integer, min: 2, max: 20, default: 8, owner: M3, note: "How many calculator rounds the model may use to work out one estimate (decision D-020)."}
+  copilot.history_messages:
+    {type: integer, min: 0, max: 40, default: 10, owner: M1, note: "How many earlier messages of the conversation the Copilot reads when it answers."}
   auth.access_token_minutes:
     {type: integer, min: 1, max: 1440, default: 15, owner: M2, note: "Task 113 in the M2 guide says access token 15 min."}
   auth.refresh_token_days:
@@ -78,7 +82,9 @@ keys:
   policy.rules:
     {type: array, default: [{category: safety, words: ["smoke", "on fire", "caught fire", "electric shock", "gas leak", "burning smell", "sparks", "sparking"]}, {category: legal, words: ["lawyer", "legal notice", "legal action", "court case", "compensation"]}], owner: M3, note: "A ticket with any of these words goes to the lead instead of an engineer."}
   agents.mini_model:
-    {type: string, default: "", owner: M1, note: "Cheaper model used once a budget is spent; empty means no model call."}
+    {developer_only: true, type: string, default: "", owner: M1, note: "Cheaper model deployment used once a budget is spent; empty means no model call."}
+  agents.triage_model:
+    {developer_only: true, type: string, default: "", owner: M1, note: "Model deployment for the triage graph; empty means use the main chat model."}
   learning.repeat_fault_days:
     {type: integer, min: 1, max: 365, default: 30, owner: M1, note: "The same fault on the same machine within this many days counts as a repeat."}
   proof.after_photo_required:
@@ -106,9 +112,13 @@ keys:
 
   # ---- budgets ----
   budget.per_ticket:
-    {type: number, min: 0, max: null, default: null, owner: M3, todo: TODO-M1, note: "LLM spend per ticket, then switch to the mini model."}
+    {developer_only: true, type: number, min: 0, max: null, default: null, owner: M3, todo: TODO-M1, note: "LLM spend per ticket, then switch to the mini model."}
   budget.per_day:
-    {type: number, min: 0, max: null, default: null, owner: M3, todo: TODO-M1}
+    {developer_only: true, type: number, min: 0, max: null, default: null, owner: M3, todo: TODO-M1}
+  agents.cost_per_1k_input_tokens:
+    {developer_only: true, type: number, unit: currency, min: 0, max: null, default: null, owner: M3, todo: TODO-M1, note: "Price of 1,000 input tokens of the chat model, in the same currency as budget.per_day. Without it no AI cost is counted and the budgets do nothing."}
+  agents.cost_per_1k_output_tokens:
+    {developer_only: true, type: number, unit: currency, min: 0, max: null, default: null, owner: M3, todo: TODO-M1, note: "Price of 1,000 output tokens of the chat model, in the same currency as budget.per_day."}
 
   # ---- retrieval, learning and gates ----
   learning.duplicate_similarity_threshold:

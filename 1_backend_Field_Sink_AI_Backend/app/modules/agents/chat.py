@@ -10,13 +10,16 @@ from datetime import UTC, datetime
 from sqlalchemy import Engine, text
 
 from app.core.ids import sortable_id
+from app.core.redaction import redact_contact
 from app.core.security import Claims
 from app.db.rls import RlsContext, rls_transaction
 from app.jobs.runner import enqueue
 from app.modules.agents import faq, refusals, registry
+from app.modules.agents.graphs.assist.graph import RAISE
 from app.modules.agents.graphs.intake import rules
 from app.modules.agents.tracing import PostgresAgentTracer, run_graph
 from app.modules.notifications import service as notifications
+from app.modules.retrieval.service import search
 from app.modules.tickets import service as tk
 from app.modules.tool_gateway.service import execute_write
 from app.providers import registry as providers
@@ -105,10 +108,13 @@ def post_message(engine: Engine, claims: Claims, thread_id: str, body: str) -> d
 def _answer(engine: Engine, claims: Claims, thread, history: list[dict]) -> tuple[str, str | None]:
     said = history[-1]["text"]
     earlier = [m["text"] for m in history[:-1] if m["role"] == "user"]
-    reporting = any(rules.intent(m) == "report" and not faq.is_question(m) for m in earlier)
+    assets = tk.customer_assets(engine, claims.customer_id)
+    reporting = any(rules.intent(m) == "report" and not faq.asks(m, assets) for m in earlier)
+    if not reporting and rules.intent(said) == "report" and faq.asks(said, assets) \
+            and (explained := _explain(engine, claims, thread, history, assets)):
+        return explained, thread.ticket_id
     if not thread.ticket_id and not reporting and (found := faq.answer(engine, RlsContext.from_claims(claims), said)):
         return found, None
-    assets = tk.customer_assets(engine, claims.customer_id)
     state = run_graph(registry.get_graph("intake"), "intake", {
         "messages": [{"role": m["role"], "text": m["text"]} for m in history],
         "assets": assets, "faults": tk.fault_catalogue(engine, [a["model_id"] for a in assets]),
@@ -133,6 +139,30 @@ def _answer(engine: Engine, claims: Claims, thread, history: list[dict]) -> tupl
     note = f"{state['output']}\n\n" if state["output"] else ""  # the safety note, when there is one
     return (f"{note}Done. Your ticket is {ticket['ticket_id']} (priority {ticket['priority']}). "
             f"We will tell you when an engineer accepts it.\n\n{PHOTO_REQUEST}"), ticket["ticket_id"]
+
+
+def _explain(engine: Engine, claims: Claims, thread, history: list[dict], assets: list[dict]) -> str | None:
+    """A plain-words answer to a question, from this customer's own equipment and tickets and the public manuals only.
+    None when there is no answer (no model, budget used up) or the model says it is a fault report: the chat goes on."""
+    if providers.is_fake("llm", providers.selected()["llm"]):
+        return None  # a stand-in model cannot explain anything: the manual is quoted instead
+    ctx = RlsContext.from_claims(claims)
+    try:
+        try:
+            found = search(engine, ctx, history[-1]["text"], providers.get_adapter("embedder"), top_k=4)
+        except Exception:
+            log.warning("manual search failed", exc_info=True)
+            found = []
+        state = run_graph(registry.get_graph("assist"), "assist", {
+            "messages": [{"role": m["role"], "text": m["text"]} for m in history], "assets": assets,
+            "tickets": tk.list_tickets(engine, ctx, None, None, 50, 0)[0],
+            "passages": [{"title": c.title, "text": c.text} for c in found], "ticket_id": thread.ticket_id},
+            tracer=PostgresAgentTracer(engine))
+    except Exception:
+        log.warning("assistant answer failed", exc_info=True)
+        return None
+    reply = (state.get("output") or "").strip()
+    return redact_contact(reply) if reply and reply != RAISE else None
 
 
 def _ask_for_a_person(claims: Claims, thread, said: str) -> None:

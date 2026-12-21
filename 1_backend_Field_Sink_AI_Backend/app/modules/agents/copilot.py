@@ -106,12 +106,20 @@ def _sections(engine: Engine, claims: Claims, question: str, embedder, product: 
     return kept
 
 
-def _cited_path(engine: Engine, claims: Claims, question: str, job: dict) -> dict:
+def _history(conn, session_id: str, keep: int) -> list[dict]:
+    """The last messages of this conversation, oldest first. Read before the new question is stored."""
+    rows = conn.execute(text("SELECT role, text FROM app.copilot_messages WHERE session_id = :s "
+                             "ORDER BY created_at DESC, message_id DESC LIMIT :n"), {"s": session_id, "n": keep}).all()
+    return [{"role": r.role, "content": r.text[:1200]} for r in reversed(rows)]
+
+
+def _cited_path(engine: Engine, claims: Claims, question: str, job: dict, history: list[dict]) -> dict:
     """The stricter path for a real model (tasks 183, 184): search, enough sources?, cited answer, checks."""
     ctx = RlsContext.from_claims(claims)
     llm = providers.get_adapter("llm")
     graph = fix_path.build_fix_graph(llm, KnowledgeTools(ctx), ctx)
-    return graph.invoke({"input": question, "ticket_id": job.get("ticket_id"), "product_id": job.get("model_id")})
+    return run_graph(graph, "copilot_cited", {"input": question, "history": history, "ticket_id": job.get("ticket_id"),
+                                               "product_id": job.get("model_id")}, tracer=PostgresAgentTracer(engine))
 
 
 def _proven_fix(engine: Engine, claims: Claims, query: str, job: dict, fault: dict | None, embedder) -> dict | None:
@@ -148,11 +156,13 @@ def _proven_fix(engine: Engine, claims: Claims, query: str, job: dict, fault: di
 
 
 def _from_the_manuals(engine: Engine, claims: Claims, asked: str, found: dict, sections: list[dict],
-                      real: bool) -> dict:
-    """Tier 3: the cited path for a real model, otherwise the Copilot graph over the job facts and passages."""
+                      real: bool, history: list[dict]) -> dict:
+    """Tier 3: the cited path for a real model. When the manuals do not settle it, a real model still answers the
+    way a colleague would, from the job facts, the passages and the conversation (and says what it is sure of).
+    The stand-in model has no such voice, so it keeps the plain facts and the on-topic check."""
     job = found.get("job") or {}
     procedures = [s for s in sections if s["doc_type"] == "sop"]
-    cited = _cited_path(engine, claims, asked, job) if real and job else {}
+    cited = _cited_path(engine, claims, asked, job, history) if real and job else {}
     if cited.get("status") == "answered":
         cites = [{**c, "title": c.get("title") or c["doc_id"]} for c in cited["citations"]]
         answer = cited["output"]
@@ -162,11 +172,11 @@ def _from_the_manuals(engine: Engine, claims: Claims, asked: str, found: dict, s
             cites = [{**{k: sop[k] for k in ("chunk_id", "doc_id", "section_ref", "doc_type", "title")},
                       "quote": sop["text"][:400]}, *cites]
         return {"answer": answer, "cites": cites, "verbatim": bool(procedures), "tier": "tier3"}
-    if job and not copilot_support.on_topic(asked, found):
+    if job and not real and not copilot_support.on_topic(asked, found):
         return {"answer": NO_SOURCE, "cites": [], "verbatim": False, "tier": "no_answer"}
     state = run_graph(registry.get_graph("copilot"), "copilot", {
-        "question": asked, "facts": found, "sections": sections, "ticket_id": job.get("ticket_id"),
-        "use_model": real}, tracer=PostgresAgentTracer(engine))
+        "question": asked, "facts": found, "sections": sections, "history": history,
+        "ticket_id": job.get("ticket_id"), "use_model": real}, tracer=PostgresAgentTracer(engine))
     cites = facts.citations(found) + [
         {**{k: s[k] for k in ("chunk_id", "doc_id", "section_ref", "doc_type", "title")}, "quote": s["text"][:400]}
         for s in sections]
@@ -190,6 +200,9 @@ def _within_time(work, seconds: float):
     except TooSlow:
         log.warning("the copilot model step took longer than %s s", seconds)
         return None
+    except Exception:
+        log.exception("the copilot model step failed")
+        return None
     finally:
         pool.shutdown(wait=False)
 
@@ -212,6 +225,7 @@ def post_message(engine: Engine, claims: Claims, session_id: str, question: str,
     config = get_config_service()
     with rls_transaction(engine, RlsContext.from_claims(claims)) as conn:
         session = _session(conn, session_id, claims.sub)
+        earlier = _history(conn, session_id, int(config.get("copilot.history_messages")))
         mine = _add(conn, session_id, "user", question)
         checked = guard.check(question, direction="input")
         if not checked.allowed:
@@ -238,7 +252,7 @@ def post_message(engine: Engine, claims: Claims, session_id: str, question: str,
         result["verbatim"] = False
     else:
         sections = _sections(engine, claims, query, embedder, job.get("model_id"))
-        result = _within_time(lambda: _from_the_manuals(engine, claims, asked, found, sections, real),
+        result = _within_time(lambda: _from_the_manuals(engine, claims, asked, found, sections, real, earlier),
                               float(config.get("copilot.time_limit_seconds")))
         result = result or _facts_only(asked, found)
     answer, cites, verbatim, tier = result["answer"], result["cites"], result["verbatim"], result["tier"]

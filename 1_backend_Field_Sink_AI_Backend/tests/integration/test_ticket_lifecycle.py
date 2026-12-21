@@ -211,7 +211,8 @@ def test_no_review_in_time_closes_flagged(engine):
     assert tk.close_unreviewed(engine, T0 + timedelta(hours=49)) == [tid]
     assert status(engine, tid) == "closed"
     items, _ = tk.timeline(engine, RlsContext.system(), tid, 50, 0)
-    assert items[-1]["payload"]["flag"] == "no review"
+    closed = [i for i in items if i["type"] == "status.closed"]  # by type: real and test clocks mix in the order
+    assert len(closed) == 1 and closed[0]["payload"]["flag"] == "no review"
 
 
 def test_fix_failed_needs_a_reason_and_is_logged(engine):
@@ -263,3 +264,29 @@ def test_notices_reach_the_right_people(engine):
     tk.request_review(engine, wo, "e2", 48, None, T0)
     tk.review(engine, wo, "c1", 5, None, True, T0, notify)
     assert sent[-1] == ("u-l1", "ticket_done") and status(engine, tid3) == "closed"
+
+
+def test_the_offered_engineer_is_told_about_the_offer(engine):
+    with engine.begin() as c:
+        c.execute(text("INSERT INTO app.roles VALUES ('engineer','e') ON CONFLICT DO NOTHING"))
+        for e in c.execute(text("SELECT engineer_id FROM svc.engineers")).scalars().all():
+            c.execute(text("INSERT INTO app.users (user_id, role, name, engineer_id) VALUES (:u, 'engineer', 'E', :e)"),
+                      {"u": f"u-{e}", "e": e})
+    tid, _ = to_offered(engine)
+    sent = []
+    notify = lambda u, k, m: sent.append((u, k))
+    first = tk.make_offer(engine, tid, 30, T0, notify)
+    assert sent == [(f"u-{first['engineer_id']}", "job_assigned")]
+    sent.clear()
+    tk.reject_offer(engine, first["offer_id"], first["engineer_id"], "busy", 30, T0, notify)  # the next one is offered it
+    with engine.connect() as c:
+        second = c.execute(text("SELECT engineer_id FROM app.offers WHERE status = 'pending'")).scalar()
+    assert second != first["engineer_id"] and sent == [(f"u-{second}", "job_assigned")]
+
+
+def test_the_engineer_who_fixed_this_fault_before_comes_first():
+    def c(eid, experience, jobs=0, km=10):
+        return tk.Candidate(eid, True, km, jobs, None, experience)
+
+    assert tk.rank_engineers([c("a", 0), c("b", 3), c("c", 1)]) == ["b", "c", "a"]
+    assert tk.rank_engineers([c("a", 5, jobs=2), c("b", 0, jobs=0)], order=("open_jobs", "experience")) == ["b", "a"]

@@ -56,7 +56,8 @@ function TeamBody() {
   const [editCert, setEditCert] = useState<S['Certification'] | 'new' | null>(null);
 
   const users = useMemo(() => (data.status === 'ready' ? data.data.users : []), [data]);
-  const names = useMemo(() => new Map(users.map((u) => [u.user_id, u.name])), [users]);
+  // certifications name the engineer record, which for the loaded data differs from the sign-in id
+  const names = useMemo(() => new Map(users.map((u) => [u.engineer_id ?? u.user_id, u.name])), [users]);
 
   if (data.status === 'loading') return <Loading label="Loading the team…" />;
   if (data.status === 'error') return <ErrorState title="Could not load the team" detail={data.error} onRetry={data.reload} />;
@@ -272,7 +273,7 @@ function CertDrawer({ value, engineers, onClose, onSaved }: { value: S['Certific
   if (id !== key) {
     setKey(id);
     setError(null);
-    setForm(current ? { engineer_id: current.engineer_id, model_id: current.model_id, expires_on: current.expires_on } : { engineer_id: engineers[0]?.user_id ?? '', model_id: '', expires_on: '' });
+    setForm(current ? { engineer_id: current.engineer_id, model_id: current.model_id, expires_on: current.expires_on } : { engineer_id: engineers[0]?.engineer_id ?? engineers[0]?.user_id ?? '', model_id: '', expires_on: '' });
   }
 
   const valid = form.engineer_id && form.model_id.trim() && form.expires_on;
@@ -318,7 +319,7 @@ function CertDrawer({ value, engineers, onClose, onSaved }: { value: S['Certific
           label="Engineer"
           value={form.engineer_id}
           onChange={(e) => setForm({ ...form, engineer_id: e.target.value })}
-          options={[...engineers.map((u) => ({ value: u.user_id, label: `${u.name} (${u.user_id})` })), ...(current && !engineers.some((u) => u.user_id === current.engineer_id) ? [{ value: current.engineer_id, label: current.engineer_id }] : [])]}
+          options={[...engineers.map((u) => ({ value: u.engineer_id ?? u.user_id, label: `${u.name} (${u.engineer_id ?? u.user_id})` })), ...(current && !engineers.some((u) => (u.engineer_id ?? u.user_id) === current.engineer_id) ? [{ value: current.engineer_id, label: current.engineer_id }] : [])]}
         />
         <FormField label="Product model" value={form.model_id} onChange={(e) => setForm({ ...form, model_id: e.target.value })} placeholder="Model id, for example from the asset record" required />
         <FormField label="Expires on" type="date" value={form.expires_on} onChange={(e) => setForm({ ...form, expires_on: e.target.value })} required />

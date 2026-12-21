@@ -20,5 +20,27 @@ def test_a_ticket_triage_cannot_decide_reaches_an_engineer_through_the_lead(api)
     offer = client.get(f"{API}/engineer/jobs", headers=hdr("engineer")).json()["items"][0]
     accepted = client.post(f"{API}/engineer/offers/{offer['offer_id']}/accept", headers=hdr("engineer"))
     assert accepted.json()["status"] == "accepted"
+    pack = client.get(f"{API}/engineer/jobs/{offer['wo_id']}/visit-pack", headers=hdr("engineer"))
+    assert pack.status_code == 200 and pack.json()["wo_id"] == offer["wo_id"]  # no fault known, still a pack
     with engine.connect() as c:
         assert c.execute(text("SELECT status FROM svc.tickets WHERE ticket_id = :t"), {"t": tid}).scalar_one() == "scheduled"
+
+
+def test_a_triage_that_breaks_hands_the_ticket_to_the_lead_instead_of_leaving_it_unseen(api, monkeypatch):  # noqa: F811
+    from app.jobs.handlers import triage_ticket
+
+    _, engine, _ = api
+    tid = tk.create_ticket(engine, "c-1", "a1", "The belt does not move", "medium")["ticket_id"]
+    monkeypatch.setattr(triage_ticket, "get_engine", lambda: engine)
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("the model and the database disagree")
+
+    monkeypatch.setattr(triage, "run", broken)
+    triage_ticket.handle({"ticket_id": tid})  # does not raise: the lead has it
+    with engine.connect() as c:
+        status = c.execute(text("SELECT status FROM svc.tickets WHERE ticket_id = :t"), {"t": tid}).scalar_one()
+        reason = c.execute(text("SELECT payload->>'reason' FROM svc.ticket_events WHERE ticket_id = :t "
+                                "AND type = 'status.escalated'"), {"t": tid}).scalar_one()
+    assert status == "escalated" and "RuntimeError" in reason
+    assert triage.hand_to_lead(engine, tid, "again") is False  # already with the lead: nothing to do

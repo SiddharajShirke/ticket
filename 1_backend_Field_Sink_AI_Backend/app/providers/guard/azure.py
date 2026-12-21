@@ -1,7 +1,8 @@
 """Azure AI Content Safety adapter for the Guard port (task 166), over plain HTTPS (no extra SDK package).
 
 Input text goes through Prompt Shields (jailbreak and prompt-injection attacks) and the harm categories; output text
-goes through the harm categories only. Environment variables (names only): AZURE_CONTENT_SAFETY_ENDPOINT,
+goes through the harm categories only. Azure does not know our work rules (bypassing an interlock, passwords, other
+customers' data), so the question rules of the local guard are checked on input first. Environment variables (names only): AZURE_CONTENT_SAFETY_ENDPOINT,
 AZURE_CONTENT_SAFETY_KEY. Optional: AZURE_CONTENT_SAFETY_BLOCK_SEVERITY (0, 2, 4 or 6; default 4: medium and above is
 blocked), AZURE_CONTENT_SAFETY_TIMEOUT_SECONDS (default 10).
 
@@ -9,10 +10,12 @@ FAIL CLOSED: if the service cannot be reached or answers badly, the text is NOT 
 A safety check that silently lets everything through when it is down is worse than a short outage.
 """
 import os
+import re
 
 import httpx
 
 from app.providers.guard.interface import GuardResult
+from app.providers.guard.local import QUESTION_RULES
 
 IS_FAKE = False
 API_VERSION = "2024-09-01"
@@ -41,6 +44,10 @@ class AzureGuard:
             raise ValueError("direction must be 'input' or 'output'")
         if not text.strip():
             return GuardResult(allowed=True)
+        if direction == "input":
+            ours = [name for name, rule in QUESTION_RULES.items() if re.search(rule, text, re.IGNORECASE)]
+            if ours:
+                return GuardResult(allowed=False, reasons=ours)
         segments = [text[i:i + SEGMENT_CHARS] for i in range(0, len(text), SEGMENT_CHARS)]
         if len(segments) > MAX_SEGMENTS:
             return GuardResult(allowed=False, reasons=["text too long to check"])

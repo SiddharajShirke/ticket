@@ -19,6 +19,13 @@
             "items": {
               "type": "number"
             }
+          },
+          "places": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Round half up to this many decimal places."
           }
         }
       },
@@ -49,6 +56,50 @@
           },
           "b": {
             "type": "number"
+          },
+          "places": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Round half up to this many decimal places."
+          }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "required": [
+          "result"
+        ],
+        "properties": {
+          "result": {
+            "type": "number"
+          }
+        }
+      }
+    },
+    {
+      "name": "divide",
+      "description": "Divide a by b, for example total hours by the number of jobs.",
+      "input_schema": {
+        "type": "object",
+        "required": [
+          "a",
+          "b"
+        ],
+        "properties": {
+          "a": {
+            "type": "number"
+          },
+          "b": {
+            "type": "number"
+          },
+          "places": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Round half up to this many decimal places."
           }
         }
       },
@@ -79,6 +130,13 @@
           },
           "percent": {
             "type": "number"
+          },
+          "places": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Round half up to this many decimal places."
           }
         }
       },

@@ -92,6 +92,17 @@ def tell_role(engine: Engine, notify: Notify | None, role: str, kind: str, messa
             notify(user_id, kind, message)
 
 
+def tell_engineer(engine: Engine, notify: Notify | None, engineer_id: str, kind: str, message: str) -> None:
+    """The account of this engineer, if there is one. An engineer with no account in the app gets no in-app notice."""
+    if not notify:
+        return
+    with engine.connect() as conn:
+        user_id = conn.execute(text("SELECT user_id FROM app.users WHERE engineer_id = :e AND active "
+                                    "ORDER BY user_id LIMIT 1"), {"e": engineer_id}).scalar()
+    if user_id:
+        notify(user_id, kind, message)
+
+
 def tell_customer(engine: Engine, notify: Notify | None, ticket_id: str, kind: str, message: str) -> None:
     if not notify:
         return
@@ -248,6 +259,9 @@ def triage_context(engine: Engine, ticket_id: str) -> dict:
             key = {"f": fault["fault_id"]}
             fault["hours"] = [float(r.typical_hours) for r in conn.execute(text(
                 "SELECT typical_hours FROM svc.root_causes WHERE fault_id = :f AND typical_hours IS NOT NULL"), key)]
+            fault["causes"] = [r.description[:120] for r in conn.execute(text(
+                "SELECT description FROM svc.root_causes WHERE fault_id = :f AND description IS NOT NULL "
+                "ORDER BY root_cause_id LIMIT 3"), key)]
             fault["parts"] = [{"part_no": r.part_no, "name": r.name, "qty": r.qty,
                                "unit_cost": None if r.unit_cost is None else float(r.unit_cost)}
                               for r in conn.execute(text(
@@ -407,14 +421,15 @@ class Candidate:
     distance_km: float
     open_jobs: int
     start: datetime | None = None  # the free slot the job would be booked into
+    experience: int = 0  # jobs of this fault the engineer has already closed
 
 
 def rank_engineers(candidates: list[Candidate], exclude: set[str] | None = None,
-                   order: tuple[str, ...] = ("day", "open_jobs", "distance_km")) -> list[str]:
+                   order: tuple[str, ...] = ("day", "experience", "open_jobs", "distance_km")) -> list[str]:
     """Only engineers holding the certificates; then by `order` (setting assignment.rank_order), then id."""
     def key(c: Candidate):
         values = {"day": c.start.date() if c.start else date.min, "open_jobs": c.open_jobs,
-                  "distance_km": c.distance_km}
+                  "distance_km": c.distance_km, "experience": -c.experience}  # more experience ranks first
         return (*[values[name] for name in order if name in values], c.engineer_id)
 
     ok = [c for c in candidates if c.certified and c.engineer_id not in (exclude or set())]
@@ -440,10 +455,12 @@ def candidates_for(conn: Connection, ticket_id: str, today: datetime | None = No
     rows = conn.execute(text(
         "SELECT e.engineer_id, d.lat, d.lon, k.cert_expires_on, "
         "(SELECT count(*) FROM svc.work_orders w WHERE w.engineer_id = e.engineer_id "
-        " AND w.status NOT IN ('closed','cancelled')) AS open_jobs "
+        " AND w.status NOT IN ('closed','cancelled')) AS open_jobs, "
+        "(SELECT count(*) FROM svc.work_orders w2 JOIN svc.tickets t2 ON t2.ticket_id = w2.ticket_id "
+        " WHERE w2.engineer_id = e.engineer_id AND w2.status = 'closed' AND t2.fault_id = :f) AS experience "
         "FROM svc.engineers e LEFT JOIN svc.depots d ON d.depot_id = e.depot_id "
         "LEFT JOIN svc.engineer_skills k ON k.engineer_id = e.engineer_id AND k.model_id = :m"),
-        {"m": site.model_id}).all()
+        {"m": site.model_id, "f": site.fault_id}).all()
     hours = conn.execute(text("SELECT est_hours FROM svc.work_orders WHERE wo_id = :w"), {"w": wo_id}).scalar()
     hours = float(hours or cfg.default_job_hours)
     now = today.astimezone(cfg.zone)
@@ -462,7 +479,7 @@ def candidates_for(conn: Connection, ticket_id: str, today: datetime | None = No
         certified = (r.cert_expires_on is not None and r.cert_expires_on >= day
                      and all(held.get(r.engineer_id, {}).get(code, date.min) >= day for code in needed))
         near = _km(site.lat, site.lon, r.lat, r.lon) if None not in (site.lat, site.lon, r.lat, r.lon) else 1e6
-        out.append(Candidate(r.engineer_id, certified, near, int(r.open_jobs), start))
+        out.append(Candidate(r.engineer_id, certified, near, int(r.open_jobs), start, int(r.experience)))
     return out
 
 
@@ -507,10 +524,16 @@ def make_offer(engine: Engine, ticket_id: str, expiry_minutes: int, now: datetim
             conn.execute(text("INSERT INTO app.offers (offer_id, wo_id, engineer_id, status, expires_at) "
                               "VALUES (:o, :w, :e, 'pending', :x)"),
                          {"o": oid, "w": wo.wo_id, "e": ranked[0], "x": now + timedelta(minutes=expiry_minutes)})
-            _event(conn, ticket_id, "offer.sent", {"offer_id": oid, "engineer_id": ranked[0]}, now)
+            chosen = next(c for c in candidates if c.engineer_id == ranked[0])
+            why = {"day": chosen.start.date().isoformat(), "same_fault_jobs": chosen.experience,
+                   "open_jobs": chosen.open_jobs, "distance_km": round(chosen.distance_km, 1)}
+            _event(conn, ticket_id, "offer.sent", {"offer_id": oid, "engineer_id": ranked[0], "why": why}, now)
             offer = _offer(conn.execute(text("SELECT * FROM app.offers WHERE offer_id = :o"), {"o": oid}).first())
     if offer is None:
         tell_role(engine, notify, "lead", "escalation", f"A job needs your attention: {reason}.")
+    else:  # the engineer must not have to find the offer by looking: it runs out (offer.expiry_minutes)
+        tell_engineer(engine, notify, offer["engineer_id"], "job_assigned",
+                      f"A new job is offered to you (ticket {ticket_id}). Accept or decline before the offer runs out.")
     return offer
 
 

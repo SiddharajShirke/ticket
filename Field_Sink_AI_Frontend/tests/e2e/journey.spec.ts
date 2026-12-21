@@ -81,8 +81,10 @@ test('customer reports a fault, answers the questions and adds a photo', async (
   await page.getByRole('button', { name: 'Add a photo' }).click();
   await page.getByRole('checkbox').check();
   picture = await page.screenshot();
+  const stored = page.waitForResponse((r) => new URL(r.url()).pathname.endsWith('/api/v1/uploads') && r.request().method() === 'POST');
   await page.getByLabel('Choose photos').setInputFiles({ name: 'fault.png', mimeType: 'image/png', buffer: picture });
   await expect(page.getByRole('button', { name: /Remove/ })).toBeVisible();
+  expect((await stored).status()).toBe(201); // a person waits for the photo to be sent before opening the ticket
   await shot(page, '1-chat');
 
   await go(page, `/customer/tickets/${ticketId}`);

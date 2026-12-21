@@ -280,7 +280,9 @@ def get_visit_pack(id: str, claims: Claims = VISIT_PACK):
         tools, depots = facts.visit_extras(engine, job, claims.engineer_id or "",
                                            [part["part_id"] for part in found["parts"]])
         due = service_level.response_due(engine, job["ticket_id"])
-        return {"wo_id": id, "procedure": facts.citations(found),
+        procedure = facts.citations(found) or facts.manual_citations(
+            engine, _ctx(claims), job, registry.get_adapter("embedder"))
+        return {"wo_id": id, "procedure": procedure,
                 "parts": [{"part_id": part["part_id"], "part_no": part["part_no"], "name": part["name"], "qty": 1,
                            "in_stock": int(part["in_stock"]), "depot": depots.get(part["part_id"])}
                           for part in found["parts"]],
