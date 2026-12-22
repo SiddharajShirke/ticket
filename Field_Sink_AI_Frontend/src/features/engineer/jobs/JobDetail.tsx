@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../../../api/client';
 import type { components } from '../../../api/generated/schema';
 import { unwrap } from '../../../api/unwrap';
@@ -12,6 +12,7 @@ import { SectionViewer } from '../../knowledge/SectionViewer';
 import { loadJob, partInfo } from '../data';
 import { SlaBadge } from '../SlaBadge';
 import { OfferActions } from '../OfferActions';
+import { ReasonDialog, type Reason } from '../ReasonDialog';
 import { FixFailedDialog } from './FixFailedDialog';
 import { eventLabel } from '../../shared/events';
 import { fromBackend } from '../../shared/review';
@@ -32,6 +33,28 @@ export default function JobDetail() {
   const [startError, setStartError] = useState<string | null>(null);
   const [viewing, setViewing] = useState<Citation | null>(null);
   const [fixFailed, setFixFailed] = useState(false);
+  const [handingBack, setHandingBack] = useState(false);
+  const [holding, setHolding] = useState(false);
+  const navigate = useNavigate();
+
+  async function handBack(reason: Reason) {
+    unwrap(await api.POST('/engineer/jobs/{id}/hand-back', { params: { path: { id } }, body: reason }));
+    toast.success('Job handed back', 'It goes to another engineer and your service lead has been told.');
+    navigate('/engineer');
+  }
+
+  async function hold(reason: Reason) {
+    unwrap(await api.POST('/engineer/jobs/{id}/hold', { params: { path: { id } }, body: reason }));
+    toast.success('Job on hold', 'Your service lead and the customer have been told.');
+    setHolding(false);
+    detail.reload();
+  }
+
+  async function resume() {
+    unwrap(await api.POST('/engineer/jobs/{id}/resume', { params: { path: { id } } }));
+    toast.success('Work continues', 'The job is active again.');
+    detail.reload();
+  }
 
   async function start() {
     setStarting(true);
@@ -76,6 +99,21 @@ export default function JobDetail() {
             <Link to={`/engineer/jobs/${wo.wo_id}/copilot`} className="fs-btn fs-btn-secondary">
               <Icon name="spark" size={17} /> Ask Copilot
             </Link>
+            {wo.status === 'on_hold' ? (
+              <Button icon="play" onClick={() => void resume()}>
+                Resume job
+              </Button>
+            ) : null}
+            {(startable || finishable) && !wo.offer_id ? (
+              <Button variant="secondary" onClick={() => setHolding(true)}>
+                Put on hold
+              </Button>
+            ) : null}
+            {startable && !wo.offer_id ? (
+              <Button variant="secondary" onClick={() => setHandingBack(true)}>
+                Hand back
+              </Button>
+            ) : null}
             {startable ? (
               <Button icon="play" onClick={() => setConfirmStart(true)}>
                 Start visit
@@ -104,6 +142,8 @@ export default function JobDetail() {
       ) : null}
 
       <OfferActions wo={wo} onDone={detail.reload} />
+      {holding ? <ReasonDialog kind="hold" title="Put this job on hold?" confirmLabel="Put on hold" onClose={() => setHolding(false)} onSend={hold} /> : null}
+      {handingBack ? <ReasonDialog title="Hand back this job?" confirmLabel="Hand back" onClose={() => setHandingBack(false)} onSend={handBack} /> : null}
 
       <section className="fs-card fs-hero">
         <div className="fs-row fs-wrap" style={{ gap: 8, marginBottom: 14 }}>

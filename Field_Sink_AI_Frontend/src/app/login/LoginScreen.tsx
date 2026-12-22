@@ -1,8 +1,9 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Navigate } from 'react-router-dom';
 import { ThemeButton, Button, FormField, Icon, Loading, Notice } from '../../components';
 import { LoginIllustration } from './LoginIllustration';
-import { ApiProblem } from '../../api/auth';
+import { ApiProblem, PasskeyNeeded } from '../../api/auth';
+import { PASSKEY_MESSAGE } from './PasskeyStep';
 import { useSession } from '../providers/session';
 import { homePathFor } from '../registry';
 import type { RouteEntry } from '../routes.registry';
@@ -28,6 +29,27 @@ export function LoginScreen({ entries }: { entries: RouteEntry[] }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [touched, setTouched] = useState(false);
+  const [passkey, setPasskey] = useState<{ token: string; enroll: boolean } | null>(null);
+  const { completePasskey, logout } = s;
+
+  // The passkey screen (an iframe of this site) tells us when it has finished.
+  useEffect(() => {
+    if (!passkey) return;
+    const heard = (e: MessageEvent) => {
+      if (e.origin !== window.location.origin || e.data?.type !== PASSKEY_MESSAGE) return;
+      void (async () => {
+        const role = await completePasskey(e.data.session);
+        if (!homePathFor(entries, role)) {
+          await logout();
+          setPasskey(null);
+          setError('This account has no access to this app. Contact your service lead.');
+        }
+      })();
+    };
+    window.addEventListener('message', heard);
+    return () => window.removeEventListener('message', heard);
+  }, [passkey, completePasskey, logout, entries]);
+
   if (s.status === 'loading') return <Loading label="Restoring your session…" />;
   if (s.status === 'authed' && s.role) {
     const home = homePathFor(entries, s.role);
@@ -50,7 +72,8 @@ export function LoginScreen({ entries }: { entries: RouteEntry[] }) {
         setError('This account has no access to this app. Contact your service lead.');
       }
     } catch (err) {
-      setError(message(err));
+      if (err instanceof PasskeyNeeded) setPasskey({ token: err.mfaToken, enroll: err.enroll });
+      else setError(message(err));
     } finally {
       setBusy(false);
     }
@@ -108,7 +131,20 @@ export function LoginScreen({ entries }: { entries: RouteEntry[] }) {
             Welcome back. Customers use their registered phone number.
           </p>
 
-          <form onSubmit={submit} className="fs-stack" noValidate>
+          {passkey ? (
+            <div className="fs-stack">
+              <iframe
+                title="Confirm with your passkey"
+                src={`/passkey-step#t=${encodeURIComponent(passkey.token)}`}
+                allow="publickey-credentials-get; publickey-credentials-create"
+                style={{ width: '100%', height: 300, border: 0, borderRadius: 12 }}
+              />
+              <Button variant="ghost" onClick={() => setPasskey(null)}>
+                Back to sign in
+              </Button>
+            </div>
+          ) : null}
+          <form onSubmit={submit} className="fs-stack" noValidate hidden={!!passkey}>
             <FormField
               label="Email"
               value={identifier}

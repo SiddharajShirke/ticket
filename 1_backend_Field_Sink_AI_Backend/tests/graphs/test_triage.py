@@ -33,7 +33,8 @@ GOOD = {"hours": 2.0, "labour": 80.0, "parts_total": 241.0, "total": 321.0,
 
 def test_the_estimate_is_hours_times_rate_plus_parts():
     action = run("The chiller is not cooling")
-    assert action == {"type": "route", "fault_id": "f1", "priority": "high", "est_cost": 321.0, "est_hours": 2.0}
+    assert action == {"type": "route", "fault_id": "f1", "priority": "high", "est_cost": 321.0, "est_hours": 2.0,
+                      "parts": [{"part_no": "FAN-1", "qty": 2}]}
 
 
 def test_every_number_of_the_estimate_comes_from_a_calculator_call():

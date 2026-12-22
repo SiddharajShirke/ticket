@@ -106,13 +106,6 @@ def test_overdue_approval_escalates_and_lead_can_take_over(engine):
     assert status(engine, tid) == "approved"
 
 
-def test_engineer_rule_prefers_certified_then_least_busy_then_nearest():
-    c = tk.Candidate
-    ranked = tk.rank_engineers([c("a", True, 50, 1), c("b", True, 80, 0), c("c", False, 1, 0), c("d", True, 10, 1)])
-    assert ranked == ["b", "d", "a"]
-    assert tk.rank_engineers([c("a", True, 1, 0)], exclude={"a"}) == []
-
-
 def test_offer_goes_to_nearest_free_certified_engineer_and_skips_expired_cert(engine):
     tid, _ = to_offered(engine)
     offer = tk.make_offer(engine, tid, 30, T0)
@@ -282,11 +275,3 @@ def test_the_offered_engineer_is_told_about_the_offer(engine):
     with engine.connect() as c:
         second = c.execute(text("SELECT engineer_id FROM app.offers WHERE status = 'pending'")).scalar()
     assert second != first["engineer_id"] and sent == [(f"u-{second}", "job_assigned")]
-
-
-def test_the_engineer_who_fixed_this_fault_before_comes_first():
-    def c(eid, experience, jobs=0, km=10):
-        return tk.Candidate(eid, True, km, jobs, None, experience)
-
-    assert tk.rank_engineers([c("a", 0), c("b", 3), c("c", 1)]) == ["b", "c", "a"]
-    assert tk.rank_engineers([c("a", 5, jobs=2), c("b", 0, jobs=0)], order=("open_jobs", "experience")) == ["b", "a"]

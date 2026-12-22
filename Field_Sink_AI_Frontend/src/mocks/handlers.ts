@@ -156,6 +156,9 @@ export const handlers: Record<string, Handler> = {
     if (!user || c.body.password !== MOCK_PASSWORD) return problem(401, 'Unauthorized', 'Wrong email or password');
     return issueToken(user);
   },
+  // Mock sign-in never asks for a second step; a passkey needs the real server.
+  'POST /auth/passkey/options': () => problem(401, 'Unauthorized', 'Passkeys need the real server'),
+  'POST /auth/passkey/verify': () => problem(401, 'Unauthorized', 'Passkeys need the real server'),
   'POST /auth/refresh': () => {
     const u = db().refreshUser;
     return u ? issueToken(u) : problem(401, 'Unauthorized', 'No valid refresh cookie');
@@ -350,6 +353,29 @@ export const handlers: Record<string, Handler> = {
     o.status = 'rejected';
     return o;
   },
+  'GET /engineer/decline-categories': () => ({ categories: ['busy', 'too far', 'not my skill', 'on leave or unwell', 'parts not available', 'other'] }),
+  'GET /engineer/calendar': () => ({ days: [], unscheduled: [] }),
+  'GET /chat/threads': (c) => page([], c.query),
+  'GET /engineer/hold-categories': () => ({ categories: ['waiting for a part', 'waiting for customer access', 'safety concern', 'waiting for another team', 'other'] }),
+  'POST /engineer/jobs/{id}/hold': (c) => {
+    const wo = c.db.workOrders.find((w) => w.wo_id === id(c));
+    if (!wo) return notFound('Work order');
+    wo.status = 'on_hold';
+    return wo;
+  },
+  'POST /engineer/jobs/{id}/resume': (c) => {
+    const wo = c.db.workOrders.find((w) => w.wo_id === id(c));
+    if (!wo) return notFound('Work order');
+    wo.status = 'in_progress';
+    return wo;
+  },
+  'POST /engineer/jobs/{id}/hand-back': (c) => {
+    const wo = c.db.workOrders.find((w) => w.wo_id === id(c));
+    return wo ?? notFound('Work order');
+  },
+  'GET /lead/reassignments': (c) => page([], c.query),
+  'GET /lead/tickets/{id}/engineers': () => ({ items: [] }),
+  'POST /lead/tickets/{id}/reassign': (c) => c.db.offers[0] ?? notFound('Offer'),
   'POST /engineer/jobs/{id}/start': (c) => {
     const wo = c.db.workOrders.find((w) => w.wo_id === id(c));
     if (!wo) return notFound('Work order');

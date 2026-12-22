@@ -28,7 +28,7 @@ def _talk(world, monkeypatch):  # noqa: F811
 
 def test_when_the_manuals_do_not_settle_it_the_model_answers_like_a_colleague(world, monkeypatch):  # noqa: F811
     ask, _ = _talk(world, monkeypatch)
-    said = ask("what is an issue ?", ["query",  # no manuals here: the search finds nothing, so no sufficiency check
+    said = ask("what is an issue ?", ['{"scope": "in"}', "query",  # no manuals here: the search finds nothing, so no sufficiency check
                                        "Looks like the chiller is not cooling. Is the fan turning?"])
     assert "Is the fan turning?" in said and "no record that answers this" not in said
 
@@ -46,8 +46,8 @@ def test_when_the_model_fails_the_engineer_still_gets_the_job_facts(world, monke
 
 def test_the_next_question_is_answered_with_the_conversation_in_mind(world, monkeypatch):  # noqa: F811
     ask, model = _talk(world, monkeypatch)
-    ask("what is an issue ?", ["query", "The chiller is not cooling."])
-    ask("solution to this issue ?", ["query", "Check the fan first."])
+    ask("what is an issue ?", ['{"scope": "in"}', "query", "The chiller is not cooling."])
+    ask("solution to this issue ?", ['{"scope": "in"}', "query", "Check the fan first."])
     last = model.calls[-1]
     assert any(m["role"] == "assistant" and "The chiller is not cooling." in m["content"] for m in last)
     assert any(m["role"] == "user" and "what is an issue" in m["content"] for m in last)

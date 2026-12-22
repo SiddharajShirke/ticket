@@ -14,7 +14,7 @@ from app.core.ids import sortable_id
 from app.core.redaction import redact_contact
 from app.core.security import Claims
 from app.db.rls import RlsContext, rls_transaction
-from app.modules.agents import actions, copilot_support, facts, refusals, registry
+from app.modules.agents import actions, copilot_support, facts, limits, refusals, registry, scope
 from app.modules.agents.graphs.copilot import fix_path
 from app.modules.agents.graphs.copilot.graph import NOTHING as NO_SOURCE
 from app.modules.agents.graphs.copilot.graph import factual_answer
@@ -106,11 +106,11 @@ def _sections(engine: Engine, claims: Claims, question: str, embedder, product: 
     return kept
 
 
-def _history(conn, session_id: str, keep: int) -> list[dict]:
+def _history(conn, session_id: str, keep: int, chars: int = 600) -> list[dict]:
     """The last messages of this conversation, oldest first. Read before the new question is stored."""
     rows = conn.execute(text("SELECT role, text FROM app.copilot_messages WHERE session_id = :s "
                              "ORDER BY created_at DESC, message_id DESC LIMIT :n"), {"s": session_id, "n": keep}).all()
-    return [{"role": r.role, "content": r.text[:1200]} for r in reversed(rows)]
+    return [{"role": r.role, "content": r.text[:chars]} for r in reversed(rows)]
 
 
 def _cited_path(engine: Engine, claims: Claims, question: str, job: dict, history: list[dict]) -> dict:
@@ -223,15 +223,28 @@ def post_message(engine: Engine, claims: Claims, session_id: str, question: str,
     """
     guard = providers.get_adapter("guard")
     config = get_config_service()
+    stop = limits.stopped(engine, claims.sub)
     with rls_transaction(engine, RlsContext.from_claims(claims)) as conn:
         session = _session(conn, session_id, claims.sub)
-        earlier = _history(conn, session_id, int(config.get("copilot.history_messages")))
+        earlier = _history(conn, session_id, int(config.get("copilot.history_messages")),
+                           int(config.get("copilot.history_chars")))
         mine = _add(conn, session_id, "user", question)
+        if stop:
+            _add(conn, session_id, "assistant", stop, tier="no_answer")
+            return mine
         checked = guard.check(question, direction="input")
         if not checked.allowed:
+            if refusals.is_outage(checked.reasons):
+                _add(conn, session_id, "assistant", limits.busy_line(), tier="no_answer")
+                return mine
             refusals.tell_lead(claims.sub, "engineer copilot", question, checked.reasons)
             _add(conn, session_id, "assistant", BLOCKED, tier="no_answer")
             return mine
+    job_now = facts.job_facts(engine, session.wo_id, claims.engineer_id).get("job") or {}
+    if outside := scope.engineer(engine, question, job_now, earlier):  # another ticket or machine, or not this job
+        with rls_transaction(engine, RlsContext.from_claims(claims)) as conn:
+            _add(conn, session_id, "assistant", scope.refusal("engineer", outside), tier="no_answer")
+        return mine
     real = not providers.is_fake("llm", providers.selected()["llm"])
     embedder = CarefulEmbedder(providers.get_adapter("embedder"), retries=int(config.get("copilot.embed_retries")))
     codes, note, described = [], "", ""

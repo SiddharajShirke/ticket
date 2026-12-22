@@ -13,7 +13,7 @@ export const setRefresher = (fn: () => Promise<unknown>) => {
 };
 
 // These calls need no access token.
-const NO_TOKEN = /\/auth\/(login|refresh|dev-login)/;
+const NO_TOKEN = /\/auth\/(login|refresh|dev-login|passkey)/;
 
 export const createApiClient = (host: string) => {
   const client = createClient<paths>({

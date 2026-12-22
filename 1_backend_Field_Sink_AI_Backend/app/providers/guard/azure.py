@@ -11,11 +11,12 @@ A safety check that silently lets everything through when it is down is worse th
 """
 import os
 import re
+import time
 
 import httpx
 
 from app.providers.guard.interface import GuardResult
-from app.providers.guard.local import QUESTION_RULES
+from app.providers.guard.local import QUESTION_RULES, hides_instructions
 
 IS_FAKE = False
 API_VERSION = "2024-09-01"
@@ -24,20 +25,47 @@ SEGMENT_CHARS = 10_000  # the service limit for one text
 MAX_SEGMENTS = 5  # a longer text is refused, not partly checked
 DEFAULT_BLOCK_SEVERITY = 4
 DEFAULT_TIMEOUT_SECONDS = 10.0
+DEFAULT_RETRIES = 3  # the service answers 429 (Retry-After: 1) when asked too often; it is asked again, not refused
+MAX_WAIT_SECONDS = 2.0
 
 
 class AzureGuard:
-    def __init__(self, client: httpx.Client, endpoint: str, key: str, block_severity: int = DEFAULT_BLOCK_SEVERITY):
+    def __init__(self, client: httpx.Client, endpoint: str, key: str, block_severity: int = DEFAULT_BLOCK_SEVERITY,
+                 retries: int = DEFAULT_RETRIES):
         self.client = client
+        self.retries = retries
         self.endpoint = endpoint.rstrip("/")
         self.headers = {"Ocp-Apim-Subscription-Key": key, "Content-Type": "application/json"}
         self.block_severity = block_severity
 
     def _post(self, operation: str, body: dict) -> dict:
-        resp = self.client.post(f"{self.endpoint}/contentsafety/text:{operation}", params={"api-version": API_VERSION},
-                                headers=self.headers, json=body)
-        resp.raise_for_status()
-        return resp.json()
+        for attempt in range(self.retries + 1):
+            resp = self.client.post(f"{self.endpoint}/contentsafety/text:{operation}", params={"api-version": API_VERSION},
+                                    headers=self.headers, json=body)
+            if (resp.status_code == 429 or resp.status_code >= 500) and attempt < self.retries:
+                try:
+                    wait = float(resp.headers.get("retry-after") or 1)
+                except ValueError:
+                    wait = 1.0
+                time.sleep(min(max(wait, 0.2), MAX_WAIT_SECONDS))
+                continue
+            resp.raise_for_status()
+            return resp.json()
+        raise httpx.HTTPError("unreachable")  # the loop always returns or raises above
+
+    def check_documents(self, texts: list[str]) -> list[bool]:
+        """Prompt Shields over retrieved passages, five at a time. Unreachable: the local rules decide, so one outage
+        does not empty every search."""
+        safe = [not hides_instructions(t) for t in texts]
+        for start in range(0, len(texts), 5):
+            batch = [t[: SEGMENT_CHARS // 5] for t in texts[start:start + 5]]
+            try:
+                found = self._post("shieldPrompt", {"userPrompt": "search results", "documents": batch})
+                for offset, item in enumerate(found.get("documentsAnalysis", [])):
+                    safe[start + offset] &= not item.get("attackDetected")
+            except (httpx.HTTPError, ValueError, KeyError):
+                continue
+        return safe
 
     def check(self, text: str, *, direction: str = "input") -> GuardResult:
         if direction not in ("input", "output"):
@@ -75,4 +103,5 @@ def create() -> AzureGuard:
         raise RuntimeError("Set AZURE_CONTENT_SAFETY_ENDPOINT and AZURE_CONTENT_SAFETY_KEY.")
     timeout = float(os.environ.get("AZURE_CONTENT_SAFETY_TIMEOUT_SECONDS") or DEFAULT_TIMEOUT_SECONDS)
     severity = int(os.environ.get("AZURE_CONTENT_SAFETY_BLOCK_SEVERITY") or DEFAULT_BLOCK_SEVERITY)
-    return AzureGuard(httpx.Client(timeout=timeout), endpoint, key, severity)
+    retries = int(os.environ.get("AZURE_CONTENT_SAFETY_RETRIES") or DEFAULT_RETRIES)
+    return AzureGuard(httpx.Client(timeout=timeout), endpoint, key, severity, retries)

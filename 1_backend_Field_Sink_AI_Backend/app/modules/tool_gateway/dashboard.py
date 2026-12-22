@@ -73,6 +73,8 @@ def _operation(engine: Engine, tool: str, payload: dict):
             made = tk.create_ticket(engine, payload["customer_id"], payload["asset_id"], payload["summary"])
         except IntegrityError as exc:
             raise Invalid("Unknown customer_id or asset_id") from exc
+        except tk.OpenLimit as exc:
+            raise Invalid(str(exc)) from exc
         enqueue(engine, "triage_ticket", {"ticket_id": made["ticket_id"]})  # a ticket nobody triages is never seen
         return {k: made[k] for k in ("ticket_id", "customer_id", "asset_id", "status", "priority")}
 

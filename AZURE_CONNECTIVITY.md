@@ -511,3 +511,23 @@ Not part of the laptop test. The VM uses the **same secret names** with its mana
 - Do not point a development laptop at a database that holds real customer data.
 - Rotate a key if it was ever shown in a chat or a screenshot: **Keys and Endpoint** → regenerate, then update the vault secret.
 - Stop what you start: close the backend and frontend windows when you finish, and stop PostgreSQL if it will sit idle.
+
+## Local database with the real Azure services (names only, no values)
+
+Run from `1_backend_Field_Sink_AI_Backend`, after `az login`:
+
+    uv run python -m scripts.run_local_azure
+
+It reads the Azure OpenAI, Content Safety, Vision and Storage secrets from the Key Vault (`kv-fsai-g2-sch-sin-01`) into
+the process only, selects the Azure adapters, and keeps the data in your local database. Nothing is written to a file.
+The first start embeds the corpus with `fsai-embed` (about 25 minutes for 24 documents; later starts only embed changed files).
+
+Notes from the real run:
+- Content Safety answers 429 when asked more than a few times a second. The guard waits as told and asks again
+  (`AZURE_CONTENT_SAFETY_RETRIES`, default 3). A safety service that stays down shows "The safety check is busy" and is
+  not counted as an attack.
+- The assistant allows 10 messages a minute and 200 a day per person (`bot.rate_limit`); three blocked messages in
+  10 minutes pause the assistant for 15 minutes (`bot.block_pause`).
+- Passkeys are off by default. Turn them on with `auth.passkey_mode` = optional or required, and set `auth.passkey_rp_id`
+  and `auth.passkey_origins` to the real host. The host that serves the frontend must allow same-origin framing
+  (`X-Frame-Options: SAMEORIGIN`) for `/passkey-step`.

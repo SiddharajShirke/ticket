@@ -21,6 +21,7 @@ export const NAV: NavEntry[] = [
 
   // Engineer
   { role: 'engineer', path: '/engineer', label: 'My jobs', icon: 'jobs', group: 'Work', primary: true },
+  { role: 'engineer', path: '/engineer/calendar', label: 'My calendar', icon: 'calendar', group: 'Work', primary: true },
   { role: 'engineer', path: '/engineer/board', label: 'Job board', icon: 'board', group: 'Work', primary: true },
   { role: 'engineer', path: '/engineer/tool-gateway', label: 'Tool Gateway', icon: 'settings', group: 'Work' },
   { role: 'engineer', path: '/engineer/profile', label: 'My profile', icon: 'users', group: 'Work', primary: true },
@@ -39,6 +40,13 @@ export const NAV: NavEntry[] = [
   { role: 'lead', path: '/lead/contacts', label: 'Customer contacts', icon: 'contact', group: 'Administration' },
   { role: 'lead', path: '/lead/settings', label: 'Settings', icon: 'settings', group: 'Administration' },
 ];
+
+/** Where a tapped notification leads, by role: the ticket or job it is about. */
+export const NOTICE_LINK: Record<string, (about: { ticket_id: string; wo_id?: string }) => string> = {
+  customer: (a) => `/customer/tickets/${a.ticket_id}`,
+  engineer: (a) => (a.wo_id ? `/engineer/jobs/${a.wo_id}` : '/engineer'),
+  lead: (a) => `/lead/tickets/${a.ticket_id}`,
+};
 
 export const ROLE_LABEL: Record<string, string> = { customer: 'Customer', engineer: 'Field engineer', lead: 'Service lead' };
 

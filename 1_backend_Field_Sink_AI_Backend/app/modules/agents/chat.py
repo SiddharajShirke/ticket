@@ -14,7 +14,7 @@ from app.core.redaction import redact_contact
 from app.core.security import Claims
 from app.db.rls import RlsContext, rls_transaction
 from app.jobs.runner import enqueue
-from app.modules.agents import faq, refusals, registry
+from app.modules.agents import faq, limits, refusals, registry, scope
 from app.modules.agents.graphs.assist.graph import RAISE
 from app.modules.agents.graphs.intake import rules
 from app.modules.agents.tracing import PostgresAgentTracer, run_graph
@@ -87,11 +87,18 @@ def _add(conn, thread_id: str, role: str, body: str) -> dict:
 def post_message(engine: Engine, claims: Claims, thread_id: str, body: str) -> dict:
     """Store the customer's message and the assistant's answer. Returns the customer's message."""
     ctx = RlsContext.from_claims(claims)
+    stop = limits.stopped(engine, claims.sub)
     with rls_transaction(engine, ctx) as conn:
         thread = _find(conn, thread_id, claims.sub, lock=True)  # one answer at a time per thread
         mine = _add(conn, thread_id, "user", body)
+        if stop:
+            _add(conn, thread_id, "assistant", stop)
+            return mine
         checked = providers.get_adapter("guard").check(body, direction="input")
         if not checked.allowed:
+            if refusals.is_outage(checked.reasons):  # not judged: no attack, nobody is told, the customer asks again
+                _add(conn, thread_id, "assistant", limits.busy_line())
+                return mine
             refusals.tell_lead(claims.sub, "customer chat", body, checked.reasons)
             _add(conn, thread_id, "assistant", BLOCKED_REPLY)
             return mine
@@ -109,6 +116,10 @@ def _answer(engine: Engine, claims: Claims, thread, history: list[dict]) -> tupl
     said = history[-1]["text"]
     earlier = [m["text"] for m in history[:-1] if m["role"] == "user"]
     assets = tk.customer_assets(engine, claims.customer_id)
+    if rules.intent(said) in ("report", "off_topic") or faq.asks(said, assets):  # a report or a question: may it be answered at all?
+        mine = tk.list_tickets(engine, RlsContext.from_claims(claims), None, None, 50, 0)[0]
+        if outside := scope.customer(engine, said, assets, [t["ticket_id"] for t in mine], earlier, thread.ticket_id):
+            return scope.refusal("customer", outside), thread.ticket_id
     reporting = any(rules.intent(m) == "report" and not faq.asks(m, assets) for m in earlier)
     if not reporting and rules.intent(said) == "report" and faq.asks(said, assets) \
             and (explained := _explain(engine, claims, thread, history, assets)):
@@ -130,11 +141,14 @@ def _answer(engine: Engine, claims: Claims, thread, history: list[dict]) -> tupl
         _ask_for_a_person(claims, thread, history[-1]["text"])
         return state["output"], thread.ticket_id
     payload = {"customer_id": claims.customer_id, "asset_id": action["asset_id"], "summary": action["summary"]}
-    ticket = execute_write(
-        "create_ticket", payload, actor=RlsContext.system(),
-        idempotency_key=f"intake:{thread.thread_id}:{action['asset_id']}",
-        operation=lambda: tk.create_ticket(engine, **payload, priority=action["priority"],
-                                           description=action.get("description"), fault_id=action.get("fault_id")))
+    try:
+        ticket = execute_write(
+            "create_ticket", payload, actor=RlsContext.system(),
+            idempotency_key=f"intake:{thread.thread_id}:{action['asset_id']}",
+            operation=lambda: tk.create_ticket(engine, **payload, priority=action["priority"],
+                                               description=action.get("description"), fault_id=action.get("fault_id")))
+    except tk.OpenLimit as limit:  # the open-ticket limits (settings tickets.max_open_per_*)
+        return str(limit), limit.ticket_id or thread.ticket_id
     enqueue(engine, "triage_ticket", {"ticket_id": ticket["ticket_id"]})
     note = f"{state['output']}\n\n" if state["output"] else ""  # the safety note, when there is one
     return (f"{note}Done. Your ticket is {ticket['ticket_id']} (priority {ticket['priority']}). "
@@ -173,6 +187,20 @@ def _ask_for_a_person(claims: Claims, thread, said: str) -> None:
             "lead", "escalation", f"A customer asked to speak to a person{about} (chat {thread.thread_id}): {said[:120]}")
     except Exception:
         log.exception("could not tell the leads that a customer wants a person")
+
+
+def list_threads(engine: Engine, claims: Claims, limit: int, offset: int) -> tuple[list[dict], bool]:
+    """The customer's earlier conversations, newest first. Only returned when the customer asks for their history."""
+    with rls_transaction(engine, RlsContext.from_claims(claims)) as conn:
+        rows = conn.execute(text(
+            "SELECT h.thread_id, h.ticket_id, h.created_at, count(m.message_id) AS messages, "
+            "(SELECT x.text FROM app.chat_messages x WHERE x.thread_id = h.thread_id AND x.role = 'user' "
+            " ORDER BY x.created_at, x.message_id LIMIT 1) AS first_message "
+            "FROM app.chat_threads h LEFT JOIN app.chat_messages m ON m.thread_id = h.thread_id "
+            "WHERE h.user_id = :u GROUP BY h.thread_id HAVING count(m.message_id) > 0 "
+            "ORDER BY max(m.created_at) DESC LIMIT :n OFFSET :o"), {"u": claims.sub, "n": limit + 1, "o": offset}).all()
+    return [{"thread_id": r.thread_id, "ticket_id": r.ticket_id, "created_at": r.created_at.isoformat(),
+             "messages": r.messages, "first_message": (r.first_message or "")[:120]} for r in rows[:limit]], len(rows) > limit
 
 
 def latest_open_thread(engine: Engine, claims: Claims) -> str | None:

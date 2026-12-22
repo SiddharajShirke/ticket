@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import { api } from '../../api/client';
 import { unwrap } from '../../api/unwrap';
-import { Button, ConfirmDialog, Notice, useToast } from '../../components';
+import { Button, Notice, useToast } from '../../components';
 import { errorMessage, formatDateTime } from '../../lib/format';
 import { motionAllowed } from '../../lib/motion';
 import type { WorkOrder } from './data';
+import { ReasonDialog, type Reason } from './ReasonDialog';
 
 const SWIPE = 90; // pixels a finger must travel
 
@@ -41,20 +42,29 @@ export function OfferActions({ wo, onDone, children }: { wo: WorkOrder; onDone: 
   if (!wo.offer_id) return <>{children}</>;
   const offer = { path: { id: wo.offer_id } };
 
-  async function answer(kind: 'accept' | 'reject') {
-    setBusy(kind);
+  async function accept() {
+    setBusy('accept');
     setError(null);
     try {
-      if (kind === 'accept') unwrap(await api.POST('/engineer/offers/{id}/accept', { params: offer }));
-      else unwrap(await api.POST('/engineer/offers/{id}/reject', { params: offer, body: { reason: 'Not available' } }));
-      toast.success(kind === 'accept' ? 'Job accepted' : 'Offer declined');
-      if (kind === 'accept') onDone();
-      else leave();
+      unwrap(await api.POST('/engineer/offers/{id}/accept', { params: offer }));
+      toast.success('Job accepted');
+      onDone();
     } catch (e) {
       setError(errorMessage(e, 'Could not send your answer'));
     } finally {
       setBusy(null);
+    }
+  }
+
+  async function decline(reason: Reason) {
+    setBusy('reject');
+    try {
+      unwrap(await api.POST('/engineer/offers/{id}/reject', { params: offer, body: reason }));
+      toast.success('Offer declined');
       setAsking(false);
+      leave();
+    } finally {
+      setBusy(null);
     }
   }
 
@@ -67,7 +77,7 @@ export function OfferActions({ wo, onDone, children }: { wo: WorkOrder; onDone: 
   const end = () => {
     if (from.current === null) return;
     from.current = null;
-    if (drag > SWIPE) void answer('accept');
+    if (drag > SWIPE) void accept();
     else if (drag < -SWIPE) setAsking(true);
     setDrag(0);
   };
@@ -94,7 +104,7 @@ export function OfferActions({ wo, onDone, children }: { wo: WorkOrder; onDone: 
         </Notice>
         {error ? <Notice tone="danger">{error}</Notice> : null}
         <div className="fs-row fs-wrap" style={{ gap: 8 }}>
-          <Button icon="check" busy={busy === 'accept'} disabled={busy !== null} onClick={() => void answer('accept')}>
+          <Button icon="check" busy={busy === 'accept'} disabled={busy !== null} onClick={() => void accept()}>
             Accept job
           </Button>
           <Button variant="secondary" disabled={busy !== null} onClick={() => setAsking(true)}>
@@ -102,16 +112,7 @@ export function OfferActions({ wo, onDone, children }: { wo: WorkOrder; onDone: 
           </Button>
         </div>
       </div>
-      <ConfirmDialog
-        open={asking}
-        title="Are you sure?"
-        description="This job will be offered to another engineer."
-        confirmLabel="Decline job"
-        tone="danger"
-        busy={busy === 'reject'}
-        onConfirm={() => void answer('reject')}
-        onCancel={() => setAsking(false)}
-      />
+      {asking ? <ReasonDialog title="Are you sure?" confirmLabel="Decline job" onClose={() => setAsking(false)} onSend={decline} /> : null}
     </div>
   );
 }

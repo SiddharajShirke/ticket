@@ -39,7 +39,7 @@ def test_demo_values_are_set_for_what_was_never_stored_and_never_over_what_the_l
     config = build_config_service(str(localdb.ROOT / "config" / "registry.yaml"), store, MemoryAuditWriter())
     assert config.get("flags.learning_enabled") is False  # the registry default is off
     localdb.apply_demo_config(config, store)
-    assert config.get("flags.learning_enabled") is True and config.get("offer.expiry_minutes") == 30
+    assert config.get("flags.learning_enabled") is True and config.get("auth.lockout_minutes") == 15
     config.set("flags.learning_enabled", False, "lead")
     config.set("approval.cost_threshold", 5, "lead")
     localdb.apply_demo_config(config, store)  # the next start
