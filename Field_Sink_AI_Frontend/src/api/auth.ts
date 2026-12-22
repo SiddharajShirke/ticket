@@ -38,8 +38,22 @@ export async function devLogin(role: string) {
 export async function passwordLogin(email: string, secret: string) {
   const { data, error, response } = await api.POST('/auth/login', { body: { email, password: secret, phone: secret } });
   if (!data) throw toProblem(error, response);
-  return keepToken(data);
+  if (data.mfa_required && data.mfa_token) throw new PasskeyNeeded(data.mfa_token, !!data.enroll);
+  return keepToken(data as S['TokenResponse']);
 }
+
+/** The password was right and the account must still confirm with a passkey (second step). */
+export class PasskeyNeeded extends Error {
+  constructor(
+    public mfaToken: string,
+    public enroll: boolean,
+  ) {
+    super('A passkey is needed to finish signing in');
+  }
+}
+
+/** The passkey screen finished: keep the session it returns. */
+export const keepSession = keepToken;
 
 let refreshing: Promise<S['TokenResponse'] | null> | null = null;
 /** New access token from the httpOnly refresh cookie. Returns null when there is no valid session. */

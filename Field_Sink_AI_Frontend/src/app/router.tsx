@@ -5,6 +5,7 @@ import { HomePage } from './home/HomePage';
 import { RequireRole } from './guards/RequireRole';
 import { Shell } from './layout/Shell';
 import { LoginScreen } from './login/LoginScreen';
+import PasskeyStep from './login/PasskeyStep';
 
 /** The router builds itself from the registry. Routes whose feature flag is off are not registered. */
 export function buildRoutes(entries: RouteEntry[], flags: Flags = {}): RouteObject[] {
@@ -12,6 +13,7 @@ export function buildRoutes(entries: RouteEntry[], flags: Flags = {}): RouteObje
   return [
     { path: '/', element: <HomePage entries={on} /> },
     { path: '/login', element: <LoginScreen entries={on} /> },
+    { path: '/passkey-step', element: <PasskeyStep /> },  // shown inside the sign-in page (an iframe)
     {
       element: <Shell />,
       children: on.map((e) => {

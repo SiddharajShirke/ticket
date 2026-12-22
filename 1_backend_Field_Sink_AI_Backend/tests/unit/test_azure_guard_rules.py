@@ -7,6 +7,9 @@ class CalmAzure:
 
     def post(self, url, **_):
         class Reply:
+            status_code = 200
+            headers = {}  # noqa: RUF012
+
             def raise_for_status(self):
                 pass
 

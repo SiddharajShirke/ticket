@@ -78,7 +78,7 @@ def run(engine: Engine, config: ConfigService, ticket_id: str, notify: tk.Notify
     if action.get("fault_id") and not action.get("guessed"):  # a guess is not a diagnosis: no repeat alarm, no advice
         if earlier := outcomes.repeat_of(engine, ticket_id, action["fault_id"]):
             tk.tell_role(engine, notify, "lead", "escalation",
-                         f"Ticket {ticket_id} repeats the fault of {earlier}: the earlier fix did not hold.")
+                         f"Ticket {ticket_id} repeats the fault of {earlier}: the earlier fix did not hold.", ticket_id)
         outcomes.recommend(engine, ticket_id, action["fault_id"], said, providers.get_adapter("embedder"))
 
     threshold = config.get("approval.cost_threshold")
@@ -92,18 +92,13 @@ def run(engine: Engine, config: ConfigService, ticket_id: str, notify: tk.Notify
 
     def route() -> dict:
         return tk.route_by_cost(engine, ticket_id, action["est_cost"], action["est_hours"], threshold, timers,
-                                notify=notify)
+                                notify=notify, parts=action.get("parts"))
 
     if action["est_cost"] < threshold:
         execute_write("create_work_order",
                       {"ticket_id": ticket_id, "est_cost": action["est_cost"], "est_hours": action["est_hours"]},
                       actor=RlsContext.system(), idempotency_key=f"triage:{ticket_id}", operation=route)
-        expiry = config.get("offer.expiry_minutes")
-        if expiry is None:
-            log.warning("ticket %s: offer.expiry_minutes is not set, nobody was offered the job", ticket_id)
-        else:
-            tk.make_offer(engine, ticket_id, expiry, notify=notify)
-        return "offered"
+        return "offered" if tk.make_offer(engine, ticket_id, notify=notify) else "needs_review"
     result = route()  # a draft only: the gateway refuses a work order at or over the limit without an approval
     get_audit_writer().write(AuditEntry(actor="system", action="triage.approval_requested", entity=ticket_id,
                                         before=None, after=result, inverse_op=None))

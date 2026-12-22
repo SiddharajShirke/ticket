@@ -267,7 +267,8 @@ def build(llm, checkpointer=None, *, model: str | None = None, calculator=None):
                   "fault_id": (fault or guess or {}).get("fault_id"), "guessed": bool(guess)}
         if result and not reason:
             action = {"type": "route", "priority": priority, "fault_id": fault["fault_id"],
-                      "est_cost": result["total"], "est_hours": result["hours"]}
+                      "est_cost": result["total"], "est_hours": result["hours"],
+                      "parts": [{"part_no": p["part_no"], "qty": p["qty"]} for p in (result.get("parts") or [])]}
         output = (f"estimate {action['est_cost']:.2f}" if action["type"] == "route" else f"needs review: {reason}")
         return step(state, "check", action=action, output=output)
 

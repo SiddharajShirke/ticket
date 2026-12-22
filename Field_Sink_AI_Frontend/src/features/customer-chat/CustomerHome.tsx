@@ -5,7 +5,7 @@ import type { components } from '../../api/generated/schema';
 import { streamUntilDone, type SseMessage } from '../../api/sse';
 import { unwrap } from '../../api/unwrap';
 import { useSession } from '../../app/providers/session';
-import { Button, Card, Empty, Icon, IconButton, Notice, StatusPill } from '../../components';
+import { Button, Card, Empty, Icon, IconButton, Modal, Notice, StatusPill } from '../../components';
 import { useApi } from '../../hooks/useApi';
 import { errorMessage, relativeTime } from '../../lib/format';
 import { isDone } from '../../lib/status';
@@ -31,10 +31,8 @@ interface Conversation {
   messages: Msg[];
 }
 
-// Messages stay in memory. Only the thread id is kept for the tab, so a reload reads the chat back from the API.
+// Messages stay in memory. A new visit starts an empty chat; earlier chats are read only when the customer opens History.
 const EMPTY: Conversation = { threadId: null, ticketId: null, ticketStatus: null, messages: [] };
-// One per account, so the next person to sign in on this computer never sees it.
-const saved = new Map<string, Conversation>();
 
 // Ways to begin a message, for medical imaging equipment. Prompts only: nothing here is shown as data.
 const STARTERS = ['No exposure when I press the button', 'Images are too dark or noisy', 'There is an error code on the screen', 'The machine does not power on'];
@@ -47,8 +45,7 @@ const STARTERS = ['No exposure when I press the button', 'Images are too dark or
  */
 export default function CustomerHome() {
   const { user } = useSession();
-  const userId = user?.user_id ?? '';
-  const [conv, setConv] = useState<Conversation>(() => saved.get(userId) ?? EMPTY);
+  const [conv, setConv] = useState<Conversation>(EMPTY); // a new chat always starts empty; earlier chats open only from History
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [startError, setStartError] = useState<string | null>(null);
@@ -58,36 +55,28 @@ export default function CustomerHome() {
   const [reconnecting, setReconnecting] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
   const abort = useRef<AbortController | null>(null);
+  const [history, setHistory] = useState<S['ChatThreadSummary'][] | null>(null);
   const loadRecent = useCallback(() => loadMyTickets(), []);
   const recent = useApi(loadRecent);
 
-  useEffect(() => {
-    saved.set(userId, conv);
-  }, [userId, conv]);
   useEffect(() => () => abort.current?.abort(), []);
-  useEffect(() => {
-    if (conv.threadId) sessionStorage.setItem(`fs:thread:${userId}`, conv.threadId);
-  }, [userId, conv.threadId]);
-  useEffect(() => {
-    if (saved.get(userId)?.messages.length) return;
-    let cancelled = false;
-    // this tab's conversation, else the one left unfinished on an earlier sign-in (FSA-302)
-    void (async () => {
-      const id = sessionStorage.getItem(`fs:thread:${userId}`) ?? (await api.GET('/chat/latest', {})).data?.thread_id;
-      if (!id || cancelled) return;
-      const { data } = await api.GET('/chat/threads/{id}', { params: { path: { id } } });
-      if (cancelled || !data?.messages?.length) return;
-      const messages = data.messages.map((m) => ({ id: m.message_id, role: m.role as Msg['role'], text: m.text }));
-      setConv((c) => (c.messages.length ? c : { ...c, threadId: id, ticketId: data.ticket_id ?? null, messages }));
-    })().catch(() => {}); // nothing to restore is no error for the customer
-    return () => {
-      cancelled = true;
-    };
-  }, [userId]);
   useEffect(() => {
     const el = scroller.current;
     if (el) el.scrollTop = el.scrollHeight;
   }, [conv.messages]);
+
+  async function openHistory() {
+    const { data } = await api.GET('/chat/threads', { params: { query: { limit: 30 } } });
+    setHistory(data?.items ?? []);
+  }
+
+  async function openEarlier(id: string) {
+    const { data } = await api.GET('/chat/threads/{id}', { params: { path: { id } } });
+    if (!data) return;
+    const messages = (data.messages ?? []).map((m) => ({ id: m.message_id, role: m.role as Msg['role'], text: m.text }));
+    setConv({ threadId: id, ticketId: data.ticket_id ?? null, ticketStatus: null, messages });
+    setHistory(null);
+  }
 
   const patchLast = (fn: (m: Msg) => Msg) => setConv((c) => ({ ...c, messages: c.messages.map((m, i) => (i === c.messages.length - 1 ? fn(m) : m)) }));
 
@@ -177,6 +166,25 @@ export default function CustomerHome() {
 
   return (
     <div className="fs-page" style={{ paddingBottom: 16, gap: 14 }}>
+      {history ? (
+        <Modal open onClose={() => setHistory(null)} title="Earlier chats" description="Open one to read it again.">
+          {history.length === 0 ? (
+            <Empty compact icon="chat" message="You have no earlier chats." />
+          ) : (
+            <div className="fs-stack-sm">
+              {history.map((h) => (
+                <button key={h.thread_id} type="button" className="fs-ticket-row" onClick={() => void openEarlier(h.thread_id)}>
+                  <span>{h.first_message || 'Chat'}</span>
+                  <span className="fs-muted fs-tiny">
+                    {relativeTime(h.created_at)}
+                    {h.ticket_id ? ` · ${h.ticket_id}` : ''}
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+        </Modal>
+      ) : null}
       <div className="fs-row-between fs-wrap">
         <div>
           <p className="fs-eyebrow">Support</p>
@@ -188,6 +196,9 @@ export default function CustomerHome() {
               New request
             </Button>
           ) : null}
+          <Button variant="ghost" size="sm" icon="clock" onClick={() => void openHistory()} disabled={busy}>
+            History
+          </Button>
           <Link to="/customer/tickets" className="fs-btn fs-btn-ghost fs-btn-sm">
             <Icon name="ticket" size={15} /> My tickets
           </Link>

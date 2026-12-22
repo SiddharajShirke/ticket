@@ -5,9 +5,10 @@ import { unwrap } from '../../../api/unwrap';
 import { Badge, Button, ConfirmDialog, Empty, ErrorState, Icon, Loading, Notice, PageHeader, SearchInput, Table, Tabs, useToast, type Column } from '../../../components';
 import { useApi } from '../../../hooks/useApi';
 import { errorMessage, formatDateTime, humanize, relativeTime } from '../../../lib/format';
+import { Reassignments } from './Reassignments';
 import { listAudit, listExceptions, reasonTone, splitReason, ticketsById, type AuditEntry, type ExceptionItem, type Ticket } from '../shared/data';
 
-type Tab = 'exceptions' | 'audit';
+type Tab = 'exceptions' | 'reassignments' | 'audit';
 
 async function loadAll() {
   const [exceptions, audit] = await Promise.all([listExceptions(), listAudit()]);
@@ -28,7 +29,7 @@ export default function Escalations() {
   const data = useApi(load);
   const toast = useToast();
   const [params] = useSearchParams();
-  const [tab, setTab] = useState<Tab>(params.get('tab') === 'audit' ? 'audit' : 'exceptions');
+  const [tab, setTab] = useState<Tab>(params.get('tab') === 'audit' ? 'audit' : params.get('tab') === 'reassignments' ? 'reassignments' : 'exceptions');
   const [query, setQuery] = useState('');
   const [who, setWho] = useState<'all' | 'ai' | 'people'>('all');
   const [undoing, setUndoing] = useState<AuditEntry | null>(null);
@@ -178,6 +179,7 @@ export default function Escalations() {
             onChange={setTab}
             items={[
               { key: 'exceptions', label: 'Exceptions', count: exceptions.length },
+              { key: 'reassignments', label: 'Reassignments' },
               { key: 'audit', label: 'Audit log', count: audit.length },
             ]}
           />
@@ -191,7 +193,9 @@ export default function Escalations() {
           ) : null}
           <SearchInput value={query} onChange={setQuery} placeholder={tab === 'audit' ? 'Search actions' : 'Search exceptions'} label="Search" />
         </div>
-        {tab === 'exceptions' ? (
+        {tab === 'reassignments' ? (
+          <Reassignments />
+        ) : tab === 'exceptions' ? (
           <Table
             caption="Exceptions"
             columns={exColumns}

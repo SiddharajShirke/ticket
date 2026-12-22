@@ -42,20 +42,24 @@ def job_facts(engine: Engine, wo_id: str | None, engineer_id: str, question: str
         if fault:
             causes = rows("SELECT root_cause_id, description, typical_fix, typical_hours FROM svc.root_causes "
                           "WHERE fault_id = :f ORDER BY root_cause_id", f=fault["fault_id"])
-            parts = rows("SELECT p.part_id, p.part_no, p.name, "
+            parts = rows("SELECT p.part_id, p.part_no, p.name, 1 AS qty, "
                          "(SELECT COALESCE(sum(s.qty), 0) FROM svc.stock s WHERE s.part_id = p.part_id) AS in_stock "
                          "FROM svc.fault_parts fp JOIN svc.parts p USING (part_id) WHERE fp.fault_id = :f "
                          "ORDER BY p.part_no", f=fault["fault_id"])
             history = rows("SELECT fix, hours, closed_at FROM svc.work_orders_history WHERE fault_id = :f "
                            "AND fix IS NOT NULL ORDER BY closed_at DESC NULLS LAST LIMIT 3", f=fault["fault_id"])
-    with rls_transaction(engine, RlsContext.system()) as conn:
-        mine = [dict(r._mapping) for r in conn.execute(text(
-            "SELECT w.wo_id, w.status, t.summary, t.priority FROM svc.work_orders w JOIN svc.tickets t "
-            "USING (ticket_id) WHERE w.engineer_id = :e AND w.status NOT IN ('closed', 'cancelled') "
-            "ORDER BY w.scheduled_at NULLS LAST, w.wo_id LIMIT 10"), {"e": engineer_id})]
+        planned = rows("SELECT payload FROM svc.ticket_events WHERE ticket_id = :t AND type = 'estimate.parts' "
+                       "ORDER BY at DESC, event_id DESC LIMIT 1", t=job["ticket_id"])
+        counted = {p["part_no"]: int(p.get("qty") or 1) for p in (planned[0]["payload"].get("parts") or [])} if planned else {}
+        if counted:  # what the estimate counted comes first, then the catalogue's parts for the fault
+            known = {p["part_no"]: p for p in parts}
+            more = rows("SELECT p.part_id, p.part_no, p.name, "
+                        "(SELECT COALESCE(sum(s.qty), 0) FROM svc.stock s WHERE s.part_id = p.part_id) AS in_stock "
+                        "FROM svc.parts p WHERE p.part_no = ANY(:n)", n=list(counted))
+            parts = [{**p, "qty": counted[p["part_no"]]} for p in more] + [p for no, p in known.items() if no not in counted]
     advice = case_advice(engine, RlsContext.system(), fault["fault_id"], job["model_id"], job["ticket_id"]) \
         if fault else {}
-    return {"my_jobs": mine, "job": job, "fault": fault, "causes": causes, "parts": parts, "history": history,
+    return {"job": job, "fault": fault, "causes": causes, "parts": parts, "history": history,
             "advice": advice}
 
 

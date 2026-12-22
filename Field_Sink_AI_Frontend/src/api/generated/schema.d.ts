@@ -57,6 +57,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/passkey/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** What the authenticator must sign (or register) for the second step */
+        post: operations["passkeyOptions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/passkey/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The authenticator's answer; the session starts here */
+        post: operations["passkeyVerify"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/refresh": {
         parameters: {
             query?: never;
@@ -168,7 +202,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** The customer's earlier conversations (history). A new chat starts empty; call this only when history is opened. */
+        get: operations["listChatThreads"];
         put?: never;
         post: operations["createChatThread"];
         delete?: never;
@@ -388,6 +423,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/engineer/calendar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The engineer's accepted jobs by day, with the jobs that have no visit time yet */
+        get: operations["getEngineerCalendar"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/engineer/jobs/{id}/visit-pack": {
         parameters: {
             query?: never;
@@ -430,6 +482,134 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["rejectOffer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/engineer/decline-categories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listDeclineCategories"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/engineer/hold-categories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listHoldCategories"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/engineer/jobs/{id}/hold": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["holdJob"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/engineer/jobs/{id}/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["resumeJob"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/engineer/jobs/{id}/hand-back": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["handBackJob"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/lead/reassignments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listReassignments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/lead/tickets/{id}/engineers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listEligibleEngineers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/lead/tickets/{id}/reassign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["reassignTicket"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1369,6 +1549,34 @@ export interface components {
             /** @description Role name (roles are data). Default roles: customer, engineer, lead. */
             role: string;
         };
+        /** @description Either the tokens (access_token...) or, when a passkey must still be confirmed, mfa_required with an mfa_token. */
+        LoginResult: {
+            access_token?: string;
+            /** @enum {string} */
+            token_type?: "bearer";
+            expires_in?: number;
+            role?: string;
+            mfa_required?: boolean;
+            /** @description Short-lived. Give it to /auth/passkey/options. */
+            mfa_token?: string;
+            /** @description True when the person has no passkey yet and must register one now. */
+            enroll?: boolean;
+        };
+        PasskeyOptionsRequest: {
+            mfa_token: string;
+        };
+        PasskeyOptions: {
+            step_token: string;
+            /** @enum {string} */
+            kind: "register" | "authenticate";
+            /** @description WebAuthn creation or request options (JSON form). */
+            options: Record<string, never>;
+        };
+        PasskeyVerifyRequest: {
+            step_token: string;
+            /** @description The authenticator's answer, with binary fields base64url encoded. */
+            credential: Record<string, never>;
+        };
         TokenResponse: {
             access_token: string;
             /** @enum {string} */
@@ -1441,6 +1649,18 @@ export interface components {
             language?: string;
             /** Format: date-time */
             created_at: string;
+        };
+        ChatThreadSummary: {
+            thread_id: string;
+            ticket_id?: string | null;
+            /** Format: date-time */
+            created_at: string;
+            messages: number;
+            /** @description The customer's first words, shortened */
+            first_message?: string;
+        };
+        ChatThreadPage: components["schemas"]["Page"] & {
+            items?: components["schemas"]["ChatThreadSummary"][];
         };
         ChatMessageCreate: {
             text: string;
@@ -1562,10 +1782,31 @@ export interface components {
             est_hours?: number;
             /** Format: date-time */
             scheduled_at?: string | null;
+            /** @description What the ticket is about */
+            summary?: string;
             /** @description Set when the job is offered to this engineer and not yet answered. Use it to accept or reject. */
             offer_id?: string;
             /** Format: date-time */
             offer_expires_at?: string;
+        };
+        CalendarJob: {
+            wo_id: string;
+            ticket_id: string;
+            status: string;
+            summary?: string | null;
+            priority?: string | null;
+            serial_no?: string | null;
+            address?: string | null;
+            /** Format: date-time */
+            scheduled_at?: string | null;
+        };
+        EngineerCalendar: {
+            days: {
+                /** Format: date */
+                date: string;
+                jobs: components["schemas"]["CalendarJob"][];
+            }[];
+            unscheduled: components["schemas"]["CalendarJob"][];
         };
         EngineerProfile: {
             engineer_id: string;
@@ -1679,7 +1920,50 @@ export interface components {
             expires_at?: string | null;
         };
         OfferReject: {
-            reason?: string;
+            /** @description One of GET /engineer/decline-categories. */
+            category: string;
+            reason: string;
+        };
+        EligibleEngineers: {
+            items: {
+                engineer_id: string;
+                name?: string | null;
+                /** Format: date-time */
+                free_from?: string | null;
+                distance_km?: number | null;
+                open_jobs?: number;
+                same_fault_jobs?: number;
+                declined_recently?: number;
+                expired_recently?: number;
+            }[];
+        };
+        DeclineCategories: {
+            categories: string[];
+        };
+        Reassignment: {
+            ticket_id: string;
+            summary: string;
+            status: string;
+            priority?: string | null;
+            offers: {
+                offer_id: string;
+                engineer_id: string;
+                engineer_name?: string | null;
+                status: string;
+                category?: string | null;
+                reason?: string | null;
+                chosen_why?: string | null;
+                /** Format: date-time */
+                created_at?: string | null;
+                /** Format: date-time */
+                ended_at?: string | null;
+                /** Format: date-time */
+                expires_at?: string | null;
+            }[];
+        };
+        ReassignmentPage: {
+            items: components["schemas"]["Reassignment"][];
+            next_cursor?: string | null;
         };
         VisitPack: {
             wo_id: string;
@@ -1856,6 +2140,14 @@ export interface components {
                 fix?: string;
                 hours?: number | null;
                 closed_at?: string | null;
+                ticket_id?: string | null;
+                wo_id?: string | null;
+                problem?: string | null;
+                /** @description who did the repair */
+                engineer_name?: string | null;
+                root_cause?: string | null;
+                serial_no?: string | null;
+                parts_used?: string[];
             }[];
             worked: {
                 case_id?: string;
@@ -2052,8 +2344,9 @@ export interface components {
             notification_id: string;
             user_id?: string;
             /** @enum {string} */
-            kind: "ticket_done" | "approval_needed" | "escalation" | "ticket_created" | "ticket_resolved" | "job_assigned" | "job_done" | "review.requested";
+            kind: "ticket_done" | "approval_needed" | "escalation" | "ticket_created" | "ticket_resolved" | "job_assigned" | "job_done" | "review.requested" | "job_on_hold" | "job_resumed";
             text: string;
+            /** @description ticket_id (and wo_id, when a work order exists) when the notice is about a ticket: open it when the notice is tapped. */
             payload?: Record<string, never>;
             read?: boolean;
             /** Format: date-time */
@@ -2062,7 +2355,7 @@ export interface components {
         NotificationCreate: {
             user_id: string;
             /** @enum {string} */
-            kind: "ticket_done" | "approval_needed" | "escalation" | "ticket_created" | "ticket_resolved" | "job_assigned" | "job_done" | "review.requested";
+            kind: "ticket_done" | "approval_needed" | "escalation" | "ticket_created" | "ticket_resolved" | "job_assigned" | "job_done" | "review.requested" | "job_on_hold" | "job_resumed";
             text: string;
             payload?: Record<string, never>;
         };
@@ -2266,6 +2559,62 @@ export interface operations {
             };
         };
         responses: {
+            /** @description Tokens, or when a passkey must still be confirmed: mfa_required with an mfa_token. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoginResult"];
+                };
+            };
+            401: components["responses"]["Problem"];
+        };
+    };
+    passkeyOptions: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Same key + same body returns the first response. Accepted on every write. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasskeyOptionsRequest"];
+            };
+        };
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeyOptions"];
+                };
+            };
+            401: components["responses"]["Problem"];
+        };
+    };
+    passkeyVerify: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Same key + same body returns the first response. Accepted on every write. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasskeyVerifyRequest"];
+            };
+        };
+        responses: {
             200: components["responses"]["TokenResponse"];
             401: components["responses"]["Problem"];
         };
@@ -2417,6 +2766,29 @@ export interface operations {
                 };
             };
             422: components["responses"]["Problem"];
+        };
+    };
+    listChatThreads: {
+        parameters: {
+            query?: {
+                limit?: components["parameters"]["Limit"];
+                cursor?: components["parameters"]["Cursor"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatThreadPage"];
+                };
+            };
         };
     };
     createChatThread: {
@@ -2682,6 +3054,7 @@ export interface operations {
                     "application/json": components["schemas"]["Feedback"];
                 };
             };
+            409: components["responses"]["Problem"];
         };
     };
     listApprovals: {
@@ -2743,6 +3116,8 @@ export interface operations {
             query?: {
                 limit?: components["parameters"]["Limit"];
                 cursor?: components["parameters"]["Cursor"];
+                /** @description open: still to do. solved: closed jobs, the engineer's history. all: both (default). */
+                scope?: "all" | "open" | "solved";
             };
             header?: never;
             path?: never;
@@ -2757,6 +3132,29 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WorkOrderPage"];
+                };
+            };
+        };
+    };
+    getEngineerCalendar: {
+        parameters: {
+            query?: {
+                start?: string;
+                end?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EngineerCalendar"];
                 };
             };
         };
@@ -2820,9 +3218,209 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: {
+        requestBody: {
             content: {
                 "application/json": components["schemas"]["OfferReject"];
+            };
+        };
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Offer"];
+                };
+            };
+        };
+    };
+    listDeclineCategories: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeclineCategories"];
+                };
+            };
+        };
+    };
+    listHoldCategories: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeclineCategories"];
+                };
+            };
+        };
+    };
+    holdJob: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Same key + same body returns the first response. Accepted on every write. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["PathId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OfferReject"];
+            };
+        };
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkOrder"];
+                };
+            };
+        };
+    };
+    resumeJob: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Same key + same body returns the first response. Accepted on every write. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["PathId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkOrder"];
+                };
+            };
+        };
+    };
+    handBackJob: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Same key + same body returns the first response. Accepted on every write. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["PathId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OfferReject"];
+            };
+        };
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkOrder"];
+                };
+            };
+        };
+    };
+    listReassignments: {
+        parameters: {
+            query?: {
+                limit?: components["parameters"]["Limit"];
+                cursor?: components["parameters"]["Cursor"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReassignmentPage"];
+                };
+            };
+        };
+    };
+    listEligibleEngineers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["PathId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EligibleEngineers"];
+                };
+            };
+        };
+    };
+    reassignTicket: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Same key + same body returns the first response. Accepted on every write. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: components["parameters"]["PathId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    engineer_id: string;
+                    reason: string;
+                };
             };
         };
         responses: {

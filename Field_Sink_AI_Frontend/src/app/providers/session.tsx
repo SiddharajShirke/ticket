@@ -15,6 +15,8 @@ export interface SessionValue {
   devLogin: (role: string) => Promise<void>;
   /** Email + password or phone. Resolves with the role the server assigned. */
   login: (identifier: string, password: string) => Promise<string>;
+  /** The passkey step finished: the session it returned starts here. Resolves with the role. */
+  completePasskey: (session: components['schemas']['TokenResponse']) => Promise<string>;
   logout: () => Promise<void>;
 }
 
@@ -81,6 +83,11 @@ export function SessionProvider({ children, restore = false, initialRole = null 
       devLogin: async (r) => finish((await auth.devLogin(r)).role),
       login: async (id, pw) => {
         const t = await auth.passwordLogin(id, pw);
+        await finish(t.role);
+        return t.role;
+      },
+      completePasskey: async (session) => {
+        const t = auth.keepSession(session);
         await finish(t.role);
         return t.role;
       },

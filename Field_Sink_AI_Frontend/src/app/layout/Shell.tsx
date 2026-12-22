@@ -1,5 +1,5 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { NavLink, Outlet, useLocation, matchPath } from 'react-router-dom';
+import { NavLink, Outlet, useLocation, useNavigate, matchPath } from 'react-router-dom';
 import { api } from '../../api/client';
 import type { components } from '../../api/generated/schema';
 import type { SseMessage } from '../../api/sse';
@@ -10,7 +10,7 @@ import { NOTIFICATION_EVENT, NOTIFICATION_POLL_MS } from '../../lib/notification
 import { relativeTime } from '../../lib/format';
 import { requestPersistentStorage } from '../../lib/offline/storage';
 import { startSyncEngine } from '../../lib/offline/outbox';
-import { NAV, OFFLINE_ROLES, ROLE_LABEL, type NavEntry } from '../nav.registry';
+import { NAV, NOTICE_LINK, OFFLINE_ROLES, ROLE_LABEL, type NavEntry } from '../nav.registry';
 import { useRuntimeConfig } from '../providers/runtimeConfig';
 import { useSession } from '../providers/session';
 import { enabledRoutes, navFor } from '../registry';
@@ -56,6 +56,15 @@ function Notifications() {
   const [seen, setSeen] = useState<Set<string>>(() => new Set());
   const box = useRef<HTMLDivElement>(null);
   const toast = useToast();
+  const navigate = useNavigate();
+  const { role: viewer } = useSession();
+
+  /** Where a notice leads: the ticket (or job) it is about, by the viewer's role. */
+  function target(n: Notification): string | null {
+    const p = (n.payload ?? {}) as { ticket_id?: string; wo_id?: string };
+    const link = viewer ? NOTICE_LINK[viewer] : undefined;
+    return p.ticket_id && link ? link({ ticket_id: p.ticket_id, wo_id: p.wo_id }) : null;
+  }
 
   // In-app notifications (D-036): pushed over SSE (GET /notifications/stream); if the stream is unavailable the bell
   // falls back to polling GET /notifications. Each new notification is also re-broadcast in the page as a
@@ -132,7 +141,27 @@ function Notifications() {
             </p>
           ) : (
             items.map((n) => (
-              <div key={n.notification_id} className="fs-popover-item">
+              <div
+                key={n.notification_id}
+                className="fs-popover-item"
+                role={target(n) ? 'link' : undefined}
+                tabIndex={target(n) ? 0 : undefined}
+                style={target(n) ? { cursor: 'pointer' } : undefined}
+                onClick={() => {
+                  const to = target(n);
+                  if (to) {
+                    setOpen(false);
+                    navigate(to);
+                  }
+                }}
+                onKeyDown={(e) => {
+                  const to = target(n);
+                  if (to && e.key === 'Enter') {
+                    setOpen(false);
+                    navigate(to);
+                  }
+                }}
+              >
                 <span className="fs-dot" style={{ background: n.read ? 'var(--line-2)' : 'var(--brand)', marginTop: 6, flex: '0 0 8px' }} />
                 <div>
                   <div>{n.text}</div>

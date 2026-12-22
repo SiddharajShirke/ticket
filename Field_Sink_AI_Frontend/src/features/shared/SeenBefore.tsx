@@ -17,7 +17,18 @@ export function SeenBefore({ ticketId }: { ticketId: string }) {
       ...already_tried.map((c) => ({ tone: 'red' as const, label: 'Already tried, did not work', text: c.fix })),
       ...worked.map((c) => ({ tone: 'green' as const, label: `Worked ${c.successes} of ${(c.successes ?? 0) + (c.failures ?? 0)}${c.caution ? ' · use with care' : ''}`, text: c.fix })),
       ...failed.map((c) => ({ tone: 'amber' as const, label: c.note ?? 'Has failed before', text: c.fix })),
-      ...past_repairs.map((c) => ({ tone: 'violet' as const, label: 'Earlier repair', text: c.fix })),
+      ...past_repairs.map((c) => ({
+        tone: 'violet' as const,
+        label: `Earlier repair${c.engineer_name ? ` by ${c.engineer_name}` : ''}${c.closed_at ? ` · ${c.closed_at.slice(0, 10)}` : ''}`,
+        text: c.fix,
+        more: [
+          c.problem ? `Problem: ${c.problem}` : null,
+          c.root_cause ? `Cause: ${c.root_cause}` : null,
+          c.parts_used?.length ? `Parts: ${c.parts_used.join(', ')}` : null,
+          c.hours ? `Time: ${c.hours} h` : null,
+          c.ticket_id ? `Ticket ${c.ticket_id}` : null,
+        ].filter(Boolean) as string[],
+      })),
     ];
     body = lines.length ? (
       <div className="fs-stack-sm">
@@ -26,6 +37,7 @@ export function SeenBefore({ ticketId }: { ticketId: string }) {
           <div key={i}>
             <Badge tone={l.tone}>{l.label}</Badge>
             <p className="fs-small" style={{ margin: '4px 0 0' }}>{l.text}</p>
+            {'more' in l && l.more.length ? <p className="fs-small fs-muted" style={{ margin: '2px 0 0' }}>{l.more.join(' · ')}</p> : null}
           </div>
         ))}
       </div>

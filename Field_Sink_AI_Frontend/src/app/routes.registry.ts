@@ -23,6 +23,7 @@ export const ROUTES: RouteEntry[] = [
   { role: 'engineer', path: '/engineer', screen: lazy(() => import('../features/engineer/EngineerHome')) },
   { role: 'engineer', path: '/engineer/profile', screen: lazy(() => import('../features/engineer/profile/Profile')) },
   { role: 'engineer', path: '/engineer/tool-gateway', screen: lazy(() => import('../features/shared/tool-gateway/ToolGateway')) },
+  { role: 'engineer', path: '/engineer/calendar', screen: lazy(() => import('../features/engineer/calendar/Calendar')) },
   { role: 'engineer', path: '/engineer/board', screen: lazy(() => import('../features/engineer/board/JobBoard')) },
   { role: 'engineer', path: '/engineer/jobs/:id', screen: lazy(() => import('../features/engineer/jobs/JobDetail')) },
   { role: 'engineer', path: '/engineer/jobs/:id/copilot', screen: lazy(() => import('../features/engineer/copilot/CopilotScreen')) },

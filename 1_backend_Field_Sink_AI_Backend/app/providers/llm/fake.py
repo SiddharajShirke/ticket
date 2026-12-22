@@ -5,6 +5,8 @@ from app.providers.llm.interface import LLMResult
 
 IS_FAKE = True
 ESTIMATE_MARK = "You work out a repair estimate"
+ASSIGN_MARK = "You assign field service jobs to engineers"
+SCOPE_MARK = "You decide whether a message to a field service assistant"
 
 
 class FakeLLM:
@@ -15,9 +17,30 @@ class FakeLLM:
     def complete(self, messages: list[dict], *, model: str | None = None) -> LLMResult:
         self.calls.append(messages)
         last = next((_text(m["content"]) for m in reversed(messages) if m["role"] == "user"), "")
-        text = self.replies.pop(0) if self.replies else (_estimate_steps(messages) or f"FAKE-LLM: {last[:200]}")
+        text = self.replies.pop(0) if self.replies else (_estimate_steps(messages) or _assignment(messages) or _scope(messages) or f"FAKE-LLM: {last[:200]}")
         return LLMResult(text=text, tokens_in=sum(len(_text(m["content"]).split()) for m in messages),
                          tokens_out=len(text.split()))
+
+
+def _assignment(messages: list[dict]) -> str | None:
+    """A stand-in for the model that chooses the engineer (prompt dispatch/choose.md): the nearest one. It only keeps
+    tests and a laptop without Azure moving; it is not the assignment judgement."""
+    if not messages or ASSIGN_MARK not in _text(messages[0].get("content")):
+        return None
+    asked = json.loads(_text(messages[1].get("content")))
+    nearest = min(asked["candidates"], key=lambda c: (c.get("distance_km") is None, c.get("distance_km") or 0,
+                                                     c["engineer_id"]))
+    return json.dumps({"engineer_id": nearest["engineer_id"], "why": "Stand-in choice: the nearest free engineer."})
+
+
+def _scope(messages: list[dict]) -> str | None:
+    """A stand-in for the scope check (prompt scope/check.md). It cannot judge, so only the plainly unrelated words the
+    chat rules already know are refused."""
+    if not messages or SCOPE_MARK not in _text(messages[0].get("content")):
+        return None
+    said = json.loads(_text(messages[1].get("content")))["message"].lower()
+    plainly_off = any(word in said for word in ("weather", "joke", "cricket", "football", "movie", "recipe"))
+    return json.dumps({"scope": "unrelated" if plainly_off else "in"})
 
 
 def _estimate_steps(messages: list[dict]) -> str | None:
