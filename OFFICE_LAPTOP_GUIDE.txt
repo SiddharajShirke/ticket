@@ -51,10 +51,10 @@ This guide leaves them out on purpose.
 
 3. GET THE CODE AND CONNECT IT TO GITHUB
 ----------------------------------------
-Your office GitHub login is "Siddharajparkar". The repository owner is "SiddharajShirke". The rule for this project:
-code is committed and pushed ONLY as SiddharajShirke, and Siddharajparkar stays the only CODEOWNER (do not edit
-CODEOWNERS). So every git command below forces the Shirke identity. Use LOCAL git settings (no --global), so your
-other work is not affected.
+Your office GitHub login is "Siddharajparkar". The code was PUSHED from the account "SiddharajShirke" (3A to 3E
+below download and work with that repository, so they force the Shirke identity). To publish the code under the
+Siddharajparkar account instead, with no trace of Shirke (no commits, no contributor, no owner), skip 3B to 3E
+and follow 3F. Use LOCAL git settings (no --global), so your other work is not affected.
 
 3A. Clone (read) - one repository that holds the three folders and corpus:
     mkdir C:\work ; cd C:\work
@@ -98,6 +98,79 @@ other work is not affected.
     git push -u origin main
   Repeat in Field_Sink_AI_Frontend and 2_ingestion_Feild_Sink_AI_Ingestion-pipeline with their own repository names.
   (Before you push to a new repository, delete any file called .env in the folder.)
+
+3F. MOVE THE CODE TO THE SIDDHARAJPARKAR ACCOUNT WITH NO SHIRKE TRACE (office laptop, the recommended way)
+    Goal: download from the SiddharajShirke account, then publish under Siddharajparkar so that the Parkar
+    repositories show only Parkar: no Shirke commits, no Shirke as contributor, no Shirke as owner.
+
+    Why this works. GitHub's "Contributors" list is built from the author e-mail of every commit in the repository,
+    and the owner is whoever the repository belongs to (plus the names in CODEOWNERS). So:
+      (a) the new repository is created BY the Parkar account (that account is the owner);
+      (b) the Shirke history is NOT carried over: we copy the files only, without the .git folder, and make ONE new
+          commit, authored by Parkar;
+      (c) the name Shirke is replaced inside the files (CODEOWNERS and the notes).
+    The Shirke repository itself is not changed and still shows Shirke: that is expected.
+
+    Step 1 - Download the files only (no history). Pick ONE way:
+      Way 1 (no sign-in needed if you are allowed to see the repository in the browser):
+        github.com/SiddharajShirke/ticket -> switch the branch to feature/backend-b1-b9-real-azure ->
+        green "Code" button -> Download ZIP. Unzip it to C:\work\fieldserve-src. (There is no .git folder in a zip.)
+      Way 2 (git, sign in as SiddharajShirke once in the browser window that opens):
+        cd C:\work
+        git clone --depth 1 --branch feature/backend-b1-b9-real-azure https://SiddharajShirke@github.com/SiddharajShirke/ticket.git fieldserve-src
+        Remove-Item -Recurse -Force C:\work\fieldserve-src\.git          # THIS LINE removes every Shirke commit
+        Test-Path C:\work\fieldserve-src\.git                            # expected: False
+    Then forget the Shirke login on this laptop so Git cannot use it by mistake:
+        cmdkey /delete:LegacyGeneric:target=git:https://github.com
+        gh auth logout --hostname github.com                             # only if you used the GitHub CLI
+
+    Step 2 - Create the empty repository in the PARKAR account: sign in to github.com as Siddharajparkar ->
+      New repository -> owner: Siddharajparkar -> name e.g. fieldserve-ai -> Private -> do NOT add a README,
+      .gitignore or licence -> Create. Keep the address it shows.
+
+    Step 3 - Replace the Shirke name inside the files (Git Bash, which comes with Git; in the folder):
+        cd /c/work/fieldserve-src
+        git init -b main
+        git add -A
+        git grep -il "shirke"                                            # lists the files that contain the name
+        git grep -l "SiddharajShirke" | xargs sed -i 's/SiddharajShirke/Siddharajparkar/g'
+        git grep -il "shirke"                                            # expected: only OFFICE_LAPTOP_GUIDE.txt and
+                                                                         # the two OFFICE_SETUP_GUIDE files (they only explain
+                                                                         # the move); edit or delete those lines if you want
+                                                                         # no mention at all
+        git grep -il "180839387"                                         # expected: nothing (the Shirke e-mail)
+      The CODEOWNERS files then list Siddharajparkar, which is the rule you wanted.
+      The test tests/unit/test_repo_rules.py reads the same name, so it stays consistent with CODEOWNERS.
+
+    Step 4 - Set the PARKAR identity for this folder only (use the name and the no-reply address that GitHub shows
+      for the Parkar account at github.com/settings/emails; "Keep my email private" gives the no-reply form):
+        git config user.name  "<Parkar account display name>"
+        git config user.email "<id>+Siddharajparkar@users.noreply.github.com"
+        git config --local --list | findstr user
+
+    Step 5 - One new commit, then push (a browser window opens: sign in as Siddharajparkar):
+        git add -A
+        git status --short                                               # no .env, no keys
+        git commit -m "FieldServe AI: backend, frontend, ingestion pipeline"
+        git branch -M main
+        git remote add origin https://Siddharajparkar@github.com/Siddharajparkar/fieldserve-ai.git
+        git push -u origin main
+      Do NOT add "Co-Authored-By" lines and do not copy commit messages from the Shirke history.
+
+    Step 6 - Check on github.com/Siddharajparkar/fieldserve-ai:
+        * Insights -> Contributors lists only Siddharajparkar.
+        * Commits: one commit, author Siddharajparkar.
+        * Code -> search the repository for "shirke": no result in the code files.
+        * Settings -> Collaborators: only your own account.
+      If a Shirke commit is somehow visible, the .git folder was not removed in Step 1: delete the Parkar repository
+      on GitHub and repeat from Step 1.
+
+    Step 7 - From now on work in the Parkar clone only (it has its own history). Pull new work from the Shirke
+      account later the same way (Step 1 again into a NEW folder), then copy the changed files over your Parkar
+      clone and commit them as Parkar. Never `git pull` or `git merge` from the Shirke repository into the Parkar
+      clone: that would bring the Shirke commits (and the contributor) in.
+    If the three folders should be three Parkar repositories, do Step 3 once, then use the commands of 3E inside each
+      folder with the Parkar name, e-mail and address instead of the Shirke ones.
 
 
 4. SIGN IN TO AZURE
